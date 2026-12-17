@@ -183,6 +183,25 @@
   .set-item{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f1f3f2;font-size:14px}
   .set-item span{flex:1}
   .set-item button{color:#b91c1c;font-weight:600;font-size:13px;padding:4px 8px}
+
+  /* ---------- tiết kiệm ---------- */
+  :root{--sv:#2563eb}
+  .sv{color:var(--sv)}
+  .bar i.sv-bar{background:var(--sv)} .bar i.done{background:#16a34a}
+  .sv-total{display:flex;justify-content:space-between;align-items:baseline;background:#eff6ff;border-radius:12px;padding:10px 12px;margin:10px 0}
+  .sv-total span{font-size:13px;color:var(--muted)}
+  .sv-total b{font-size:18px;color:var(--sv);font-variant-numeric:tabular-nums}
+  .sv-alert{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
+  .sv-tip{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
+  .sv-btn{margin-top:10px;width:100%;background:#eff6ff;color:var(--sv);font-weight:700;padding:11px;border-radius:12px}
+  .goal{margin:12px 0}
+  .goal .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+  .goal .row span:last-child{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .goal small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+  .sv-sub{font-size:13px;color:var(--muted);font-weight:600;margin:14px 0 4px}
+  .goal-add{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .goal-add .field{margin-bottom:0}
+  .goal-add .field:first-child{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -226,6 +245,11 @@
       <div class="stat big"><div class="lbl">Còn lại trong tháng</div><div class="val" id="sBal">0 đ</div><div class="cmp" id="cBal"></div></div>
       <div class="stat"><div class="lbl">Tổng thu</div><div class="val in" id="sIn">0 đ</div><div class="cmp" id="cIn"></div></div>
       <div class="stat"><div class="lbl">Tổng chi</div><div class="val out" id="sOut">0 đ</div><div class="cmp" id="cOut"></div></div>
+    </section>
+
+    <section class="card">
+      <h2><span>🐷 Tiết kiệm</span><button id="savingsBtn" type="button">Đặt mục tiêu</button></h2>
+      <div id="savings"></div>
     </section>
 
     <section class="card">
@@ -289,6 +313,10 @@
   <datalist id="noteList"></datalist>
   <div class="lbl2">Danh mục</div>
   <div class="chips" id="catChips"></div>
+  <div id="goalPickWrap" hidden>
+    <div class="lbl2">Cho mục tiêu</div>
+    <div class="chips" id="goalPick"></div>
+  </div>
   <div class="row2">
     <div><div class="lbl2">Của ai</div><div class="seg" id="personSeg"></div></div>
     <div><div class="lbl2">Ngày</div><input id="fDate" class="field" type="date"></div>
@@ -313,6 +341,25 @@
   <button class="link" id="budClose" type="button">Đóng</button>
 </div>
 
+<!-- ===== MỤC TIÊU TIẾT KIỆM ===== -->
+<div id="savingsSheet" class="sheet" hidden>
+  <div class="grip"></div>
+  <h3>Mục tiêu tiết kiệm</h3>
+  <div class="hint" style="margin:-6px 0 10px">Tiền để dành được ghi vào danh mục 🐷 Tiết kiệm và không bị tính là chi tiêu.</div>
+  <div class="bud-row"><span><b>Mỗi tháng để dành</b></span><input id="svMonthly" inputmode="numeric" placeholder="Không đặt"></div>
+  <label class="check" style="margin:12px 0"><input type="checkbox" id="svAuto"> Nhắc ghi khoản này mỗi tháng (bấm 1 lần là nhập xong)</label>
+  <div class="lbl2" style="margin-top:14px">Mục tiêu dài hạn</div>
+  <div id="goalList"></div>
+  <div class="goal-add">
+    <input id="gName" class="field" type="text" maxlength="60" placeholder="Tên mục tiêu, VD: Mua laptop">
+    <input id="gTarget" class="field" inputmode="numeric" placeholder="Số tiền cần">
+    <input id="gDue" class="field" type="month" title="Hạn chót (không bắt buộc)">
+  </div>
+  <button class="save alt" id="gAdd" type="button" style="margin-top:8px">＋ Thêm mục tiêu</button>
+  <button class="save" id="svSave" type="button" style="margin-top:14px">Lưu</button>
+  <button class="link" id="svClose" type="button">Đóng</button>
+</div>
+
 <!-- ===== CÀI ĐẶT ===== -->
 <div id="settings" class="sheet" hidden>
   <div class="grip"></div>
@@ -321,7 +368,7 @@
   <div class="seg" id="meSeg"></div>
   <div class="lbl2" style="margin-top:14px">Khoản cố định hằng tháng</div>
   <div id="recurList"></div>
-  <div class="hint" id="syncAuto" hidden>✅ Ngân sách và khoản cố định tự đồng bộ giữa hai máy qua Google Sheets.</div>
+  <div class="hint" id="syncAuto" hidden>✅ Ngân sách, khoản cố định và mục tiêu tiết kiệm tự đồng bộ giữa hai máy qua Google Sheets.</div>
   <div id="syncManual">
   <div class="lbl2" style="margin-top:14px">Đồng bộ cài đặt sang máy của vợ/chồng</div>
   <div class="hint" style="margin-top:0">Bản Apps Script cũ chỉ lưu ngân sách trên từng máy. Bấm "Sao chép" rồi gửi mã cho người kia; người kia bấm "Dán mã".</div>
@@ -350,15 +397,22 @@ const CONFIG = {
   CATEGORIES: {
     Chi: ['Ăn uống', 'Đi chợ', 'Tiền nhà', 'Điện nước', 'Internet & ĐT', 'Đi lại', 'Con cái',
           'Mua sắm', 'Sức khỏe', 'Hiếu hỷ', 'Giải trí', 'Biếu bố mẹ', 'Tiết kiệm', 'Khác'],
-    Thu: ['Lương', 'Thưởng', 'Làm thêm', 'Kinh doanh', 'Được cho/tặng', 'Khác']
+    Thu: ['Lương', 'Thưởng', 'Làm thêm', 'Kinh doanh', 'Được cho/tặng', 'Rút tiết kiệm', 'Khác']
   }
 };
 
 const EMOJI = {
   'Ăn uống':'🍜','Đi chợ':'🛒','Tiền nhà':'🏠','Điện nước':'💡','Internet & ĐT':'📶','Đi lại':'🛵',
   'Con cái':'🧸','Mua sắm':'🛍️','Sức khỏe':'💊','Hiếu hỷ':'🎁','Giải trí':'🎬','Biếu bố mẹ':'👪',
-  'Tiết kiệm':'🐷','Lương':'💼','Thưởng':'🎉','Làm thêm':'⏱️','Kinh doanh':'🏪','Được cho/tặng':'💝','Khác':'📌'
+  'Tiết kiệm':'🐷','Rút tiết kiệm':'🏦','Lương':'💼','Thưởng':'🎉','Làm thêm':'⏱️','Kinh doanh':'🏪','Được cho/tặng':'💝','Khác':'📌'
 };
+/* Tiết kiệm: ghi là khoản "Chi" danh mục Tiết kiệm (rút ra: khoản "Thu" danh mục Rút tiết kiệm).
+   Hai danh mục này KHÔNG tính vào tổng thu / tổng chi. */
+const SAVE_CAT = 'Tiết kiệm', WITHDRAW_CAT = 'Rút tiết kiệm';
+const isSave = i => i.type === 'Chi' && i.cat === SAVE_CAT;
+const isWithdraw = i => i.type === 'Thu' && i.cat === WITHDRAW_CAT;
+const isSaving = i => isSave(i) || isWithdraw(i);
+const AUTO_NOTE = 'Để dành hằng tháng';
 const COLORS = ['#0f766e','#f59e0b','#3b82f6','#ec4899','#8b5cf6','#ef4444','#10b981','#94a3b8'];
 
 /* ---------- tiện ích ---------- */
@@ -399,6 +453,7 @@ const state = {
   me: store.get('me', CONFIG.PEOPLE[0]),
   budgets: store.get('budgets', {}),  // { 'Ăn uống': 3000000, ..., __total: 12000000 }
   recurring: store.get('recurring', []), // [{type,cat,amount,person,note}]
+  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}] }
   form: { type: 'Chi', cat: null, person: null, editId: null, createdAt: null, confirmDel: false },
   filter: { person: '', type: '', cat: '', q: '' },
   server2: store.get('server2', false), // Apps Script bản 2: có sửa tại chỗ + lưu cài đặt chung
@@ -407,12 +462,13 @@ const state = {
 const saveQueue = () => store.set('queue', state.queue);
 
 /* ---------- cài đặt chung (ngân sách, khoản cố định) ---------- */
-function saveSettingsLocal(){ store.set('budgets', state.budgets); store.set('recurring', state.recurring); }
+function saveSettingsLocal(){ store.set('budgets', state.budgets); store.set('recurring', state.recurring); store.set('savings', state.savings); }
+const hasSavings = sv => !!(sv && (sv.m || (sv.g && sv.g.length)));
 function pushSettings(){
   saveSettingsLocal();
   if (!state.server2) return;
   state.queue = state.queue.filter(q => q.action !== 'settings');
-  state.queue.push({ action: 'settings', settings: { b: state.budgets, r: state.recurring } });
+  state.queue.push({ action: 'settings', settings: { b: state.budgets, r: state.recurring, s: state.savings } });
   saveQueue(); refresh(true);
 }
 function applyServer(res){
@@ -420,9 +476,15 @@ function applyServer(res){
   if (!state.server2){ state.server2 = true; store.set('server2', true); }
   if (state.queue.some(q => q.action === 'settings')) return;     // đang chờ gửi thay đổi của máy này
   const s = res.settings || {};
-  const hasServer = (s.b && Object.keys(s.b).length) || (s.r && s.r.length);
-  if (hasServer){ state.budgets = s.b || {}; state.recurring = s.r || []; saveSettingsLocal(); }
-  else if (Object.keys(state.budgets).length || state.recurring.length) pushSettings(); // lần đầu: đưa cài đặt của máy này lên
+  const hasServer = (s.b && Object.keys(s.b).length) || (s.r && s.r.length) || hasSavings(s.s);
+  if (hasServer){
+    state.budgets = s.b || {}; state.recurring = s.r || [];
+    if (s.s) state.savings = Object.assign({ m: 0, g: [] }, s.s);
+    saveSettingsLocal();
+    // máy này có mục tiêu tiết kiệm mà Sheets chưa có → gửi lên (chỉ thử 1 lần, tránh gửi lặp nếu Apps Script không lưu được)
+    if (!s.s && hasSavings(state.savings) && !state.svPushed){ state.svPushed = true; pushSettings(); }
+  }
+  else if (Object.keys(state.budgets).length || state.recurring.length || hasSavings(state.savings)) pushSettings(); // lần đầu: đưa cài đặt của máy này lên
 }
 
 /* ---------- gọi Google Sheets ---------- */
@@ -481,7 +543,10 @@ function view(){
 }
 const sum = arr => arr.reduce((s, i) => s + i.amount, 0);
 const inMonth = (all, ym) => all.filter(i => i.date.startsWith(ym));
-function totals(all, ym){ const m = inMonth(all, ym); return { tin: sum(m.filter(i => i.type === 'Thu')), tout: sum(m.filter(i => i.type === 'Chi')) }; }
+const incomes = arr => arr.filter(i => i.type === 'Thu' && !isWithdraw(i));
+const spends = arr => arr.filter(i => i.type === 'Chi' && !isSave(i));
+const netSaved = arr => sum(arr.filter(isSave)) - sum(arr.filter(isWithdraw));
+function totals(all, ym){ const m = inMonth(all, ym); return { tin: sum(incomes(m)), tout: sum(spends(m)), tsave: netSaved(m) }; }
 
 /* ---------- vẽ màn hình ---------- */
 function cmpText(cur, prev, goodWhenDown){
@@ -498,17 +563,18 @@ function render(){
 
   const all = view();
   const items = inMonth(all, state.month);
-  const ins = items.filter(i => i.type === 'Thu'), outs = items.filter(i => i.type === 'Chi');
-  const tIn = sum(ins), tOut = sum(outs), bal = tIn - tOut;
+  const ins = incomes(items), outs = spends(items);
+  const tIn = sum(ins), tOut = sum(outs), tSave = netSaved(items), bal = tIn - tOut - tSave;
   const prev = totals(all, ymShift(state.month, -1));
   $('sIn').textContent = money(tIn);
   $('sOut').textContent = money(tOut);
   $('sBal').textContent = (bal < 0 ? '−' : '') + money(Math.abs(bal));
   $('cIn').innerHTML = cmpText(tIn, prev.tin, false);
   $('cOut').innerHTML = cmpText(tOut, prev.tout, true);
-  $('cBal').textContent = tIn ? 'Đã tiêu ' + Math.round(tOut / tIn * 100) + '% thu nhập' : '';
+  $('cBal').textContent = tIn ? 'Đã tiêu ' + Math.round(tOut / tIn * 100) + '% thu nhập' + (tSave > 0 ? ' · để dành ' + Math.round(tSave / tIn * 100) + '%' : '') : '';
 
   renderRecurring(items);
+  renderSavings(all, items, tIn, tOut, tSave);
   renderBudget(outs, tOut);
   renderCats(outs, tOut);
   renderTrend(all);
@@ -517,9 +583,11 @@ function render(){
   const names = [...new Set([...CONFIG.PEOPLE, ...items.map(i => i.person).filter(Boolean)])];
   $('people').innerHTML = names.map(p => {
     const pi = sum(ins.filter(i => i.person === p)), po = sum(outs.filter(i => i.person === p));
+    const ps = netSaved(items.filter(i => i.person === p));
     return `<div class="person"><b>${esc(p)}</b>
       <div><span>Thu</span><span class="in">${money(pi)}</span></div>
-      <div><span>Chi</span><span class="out">${money(po)}</span></div></div>`;
+      <div><span>Chi</span><span class="out">${money(po)}</span></div>
+      ${ps ? `<div><span>Để dành</span><span class="sv">${money(ps)}</span></div>` : ''}</div>`;
   }).join('');
 
   renderList(all, items);
@@ -539,9 +607,100 @@ function renderRecurring(items){
   };
 }
 
+/* ---------- tiết kiệm ---------- */
+const goalSaved = (all, g) => netSaved(all.filter(i => isSaving(i) && norm(i.note) === norm(g.name)));
+const monthsUntil = due => { const [y, m] = due.split('-').map(Number), [y0, m0] = ymNow().split('-').map(Number); return (y - y0) * 12 + (m - m0) + 1; };
+function renderSavings(all, items, tIn, tOut, tSave){
+  const sv = state.savings, goals = sv.g || [], cur = state.month === ymNow();
+  const upTo = all.filter(i => i.date.slice(0, 7) <= state.month);
+  const total = netSaved(upTo);
+  if (!sv.m && !goals.length && !total){
+    $('savings').innerHTML = '<div class="empty">Chưa có mục tiêu. Bấm "Đặt mục tiêu" để đặt số tiền muốn để dành mỗi tháng hoặc một mục tiêu như "Mua laptop 20 triệu".</div>' +
+      '<button class="sv-btn" type="button" data-svadd="1">🐷 Ghi khoản để dành</button>';
+    return;
+  }
+  let html = '';
+  if (sv.m){
+    const p = tSave / sv.m, left = sv.m - tSave;
+    html += `<div class="budget-total"><div class="row"><span><b>Tháng này đã để dành</b></span>
+      <span class="sv">${short(Math.max(0, tSave))} / ${short(sv.m)}</span></div>
+      <div class="bar"><i class="${p >= 1 ? 'done' : 'sv-bar'}" style="width:${Math.min(100, Math.max(2, p * 100))}%"></i></div>
+      <div class="hint">${p >= 1 ? '🎉 Đã đạt mục tiêu tháng!' : 'Còn thiếu ' + money(left)}</div></div>`;
+    // nhắc cuối tháng: 7 ngày cuối mà chưa đạt
+    if (cur && p < 1){
+      const d = new Date(), daysLeft = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
+      if (daysLeft <= 7) html += `<div class="sv-alert">⏰ Còn ${daysLeft} ngày nữa là hết tháng, còn thiếu <b>${money(left)}</b> để đạt mục tiêu để dành.</div>`;
+    }
+  } else {
+    html += `<div class="budget-total"><div class="row"><span><b>Tháng này đã để dành</b></span><span class="sv">${money(tSave)}</span></div></div>`;
+  }
+  // gợi ý: thu − chi − đã để dành
+  const spare = tIn - tOut - tSave;
+  if (cur && spare > 0 && tIn){
+    html += `<div class="sv-tip">💡 Thu trừ chi tháng này còn dư <b>${money(spare)}</b>. Có thể để dành thêm${sv.m && tSave < sv.m ? ' ' + money(Math.min(spare, sv.m - tSave)) + ' để đạt mục tiêu' : ''}.</div>`;
+  }
+  html += `<div class="sv-total"><span>Tổng đã để dành đến nay</span><b>${money(total)}</b></div>`;
+  if (goals.length){
+    html += '<div class="sv-sub">Mục tiêu dài hạn</div>' + goals.map(g => {
+      const got = goalSaved(upTo, g), p = g.target ? got / g.target : 0, left = g.target - got;
+      let sub = '';
+      if (p >= 1) sub = '🎉 Đã đủ tiền!';
+      else if (g.due){
+        const n = monthsUntil(g.due), [yy, mm] = g.due.split('-');
+        sub = n > 0 ? `Hạn ${mm}/${yy} · cần để dành khoảng ${money(left / n)}/tháng` : `⚠️ Đã quá hạn ${mm}/${yy} · còn thiếu ${money(left)}`;
+      } else sub = 'Còn thiếu ' + money(left);
+      return `<div class="goal"><div class="row"><span>🎯 ${esc(g.name)}</span><span class="sv">${short(got)} / ${short(g.target)} · ${Math.floor(Math.min(1, p) * 100)}%</span></div>
+        <div class="bar"><i class="${p >= 1 ? 'done' : 'sv-bar'}" style="width:${Math.min(100, Math.max(2, p * 100))}%"></i></div><small>${sub}</small></div>`;
+    }).join('') + '<div class="hint">Khi ghi khoản để dành, chọn mục tiêu để tiền được tính vào mục tiêu đó.</div>';
+  }
+  // biểu đồ 6 tháng
+  const months = []; for (let k = 5; k >= 0; k--) months.push(ymShift(state.month, -k));
+  const data = months.map(ym => ({ ym, v: netSaved(inMonth(all, ym)) }));
+  const max = Math.max(1, sv.m || 0, ...data.map(d => d.v));
+  const W = 320, H = 120, base = 92, top = 14, slot = W / 6, bw = 26;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tiết kiệm 6 tháng" style="width:100%;height:auto;display:block">`;
+  svg += `<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#e5e7eb"/>`;
+  if (sv.m){ const y = base - sv.m / max * (base - top); svg += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#93c5fd" stroke-dasharray="4 3"/>`; }
+  data.forEach((d, k) => {
+    const cx = slot * k + slot / 2, h = Math.max(0, d.v) / max * (base - top), cur2 = d.ym === state.month;
+    svg += `<rect x="${cx - bw / 2}" y="${base - h}" width="${bw}" height="${h}" rx="3" fill="${sv.m && d.v >= sv.m ? '#16a34a' : '#2563eb'}" opacity="${cur2 ? 1 : .55}"/>`;
+    if (d.v) svg += `<text x="${cx}" y="${base - h - 4}" font-size="9" text-anchor="middle" fill="#6b7280">${short(d.v)}</text>`;
+    svg += `<text x="${cx}" y="${base + 16}" font-size="11" text-anchor="middle" fill="${cur2 ? '#0f766e' : '#6b7280'}" font-weight="${cur2 ? 700 : 400}">T${Number(d.ym.slice(5))}</text>`;
+  });
+  svg += '</svg>';
+  html += '<div class="sv-sub">Để dành 6 tháng gần đây</div>' + svg + (sv.m ? '<div class="hint">Đường nét đứt là mục tiêu mỗi tháng.</div>' : '');
+  html += '<button class="sv-btn" type="button" data-svadd="1">🐷 Ghi khoản để dành</button>';
+  $('savings').innerHTML = html;
+}
+
+function openSavings(){
+  const sv = state.savings;
+  $('svMonthly').value = sv.m ? nf.format(sv.m) : '';
+  $('svAuto').checked = state.recurring.some(r => isSave(r) && r.note === AUTO_NOTE);
+  state.goalDraft = (sv.g || []).map(g => Object.assign({}, g));
+  renderGoalList();
+  $('gName').value = ''; $('gTarget').value = ''; $('gDue').value = '';
+  $('backdrop').hidden = false; $('savingsSheet').hidden = false;
+}
+function renderGoalList(){
+  $('goalList').innerHTML = state.goalDraft.length ? state.goalDraft.map((g, k) => `<div class="set-item"><span>🎯 ${esc(g.name)} · ${money(g.target)}${g.due ? ' · hạn ' + g.due.slice(5) + '/' + g.due.slice(0, 4) : ''}</span>
+    <button type="button" data-gdel="${k}">Bỏ</button></div>`).join('')
+    : '<div class="hint" style="margin-top:0">Chưa có. Ví dụ: "Mua laptop" 20.000.000 đ trước tháng 6.</div>';
+}
+function addGoalFromInputs(){
+  const name = $('gName').value.trim(), target = digits($('gTarget').value);
+  if (!name && !target) return true;
+  if (!name){ toast('Nhập tên mục tiêu'); return false; }
+  if (!target){ toast('Nhập số tiền cần cho mục tiêu'); return false; }
+  if (state.goalDraft.some(g => norm(g.name) === norm(name))){ toast('Đã có mục tiêu tên này'); return false; }
+  state.goalDraft.push({ id: newId(), name, target, due: $('gDue').value || '' });
+  $('gName').value = ''; $('gTarget').value = ''; $('gDue').value = '';
+  renderGoalList(); return true;
+}
+
 function budgetCls(p){ return p > 1 ? 'over' : p >= .8 ? 'warn' : ''; }
 function renderBudget(outs, tOut){
-  const b = state.budgets, cats = Object.keys(b).filter(k => k !== '__total' && b[k] > 0);
+  const b = state.budgets, cats = Object.keys(b).filter(k => k !== '__total' && k !== SAVE_CAT && b[k] > 0);
   if (!b.__total && !cats.length){
     $('budget').innerHTML = '<div class="empty">Chưa đặt ngân sách. Bấm "Đặt ngân sách" để đặt hạn mức chi mỗi tháng, app sẽ báo khi sắp vượt.</div>';
     return;
@@ -611,15 +770,16 @@ function renderTrend(all){
 function renderList(all, monthItems){
   const f = state.filter, q = norm(f.q);
   // bộ lọc
-  const chips = [['person', '', 'Tất cả'], ...CONFIG.PEOPLE.map(p => ['person', p, p]), ['type', 'Chi', 'Chỉ khoản chi'], ['type', 'Thu', 'Chỉ khoản thu']];
+  const chips = [['person', '', 'Tất cả'], ...CONFIG.PEOPLE.map(p => ['person', p, p]), ['type', 'Chi', 'Chỉ khoản chi'], ['type', 'Thu', 'Chỉ khoản thu'], ['type', 'Save', '🐷 Tiết kiệm']];
   $('filters').innerHTML = chips.map(([k, v, l]) => `<button type="button" data-fk="${k}" data-fv="${esc(v)}" class="${(k === 'person' && v === '' ? !f.person && !f.type && !f.cat : f[k] === v && v !== '') ? 'on' : ''}">${esc(l)}</button>`).join('') +
     (f.cat ? `<button type="button" class="on" data-fk="cat" data-fv="">${EMOJI[f.cat] || '📌'} ${esc(f.cat)} ✕</button>` : '');
   // khi tìm kiếm: tìm ở mọi tháng
   let list = q ? all : monthItems;
-  list = list.filter(i => (!f.person || i.person === f.person) && (!f.type || i.type === f.type) && (!f.cat || i.cat === f.cat) &&
+  const typeOk = i => !f.type || (f.type === 'Save' ? isSaving(i) : i.type === f.type && !isSaving(i));
+  list = list.filter(i => (!f.person || i.person === f.person) && typeOk(i) && (!f.cat || i.cat === f.cat) &&
     (!q || norm(i.note + ' ' + i.cat + ' ' + i.person).includes(q)));
   const filtered = q || f.person || f.type || f.cat;
-  $('found').innerHTML = filtered ? `${list.length} giao dịch${q ? ' (tìm trong mọi tháng)' : ''} · Chi ${money(sum(list.filter(i => i.type === 'Chi')))}` : '';
+  $('found').innerHTML = filtered ? `${list.length} giao dịch${q ? ' (tìm trong mọi tháng)' : ''} · ${f.type === 'Save' ? 'Để dành ' + money(netSaved(list)) : 'Chi ' + money(sum(spends(list)))}` : '';
   const sorted = list.slice().sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
   if (!sorted.length){ $('list').innerHTML = `<div class="empty">${filtered ? 'Không có giao dịch phù hợp.' : 'Bấm nút + để thêm giao dịch đầu tiên.'}</div>`; return; }
   let html = '', lastDay = '';
@@ -629,12 +789,12 @@ function renderList(all, monthItems){
       const d = new Date(i.date + 'T00:00:00');
       html += `<div class="day">${DOW[d.getDay()]}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}${q ? '/' + d.getFullYear() : ''}</div>`;
     }
-    const isIn = i.type === 'Thu';
+    const isIn = i.type === 'Thu', sv = isSaving(i);
     html += `<div class="tx" data-id="${esc(i.id)}">
       <div class="emo">${EMOJI[i.cat] || '📌'}</div>
       <div class="mid"><b>${esc(i.note || i.cat)}${i.pending ? '<span class="pend">chờ gửi</span>' : ''}</b>
         <small>${i.note ? esc(i.cat) + ' · ' : ''}${esc(i.person)}</small></div>
-      <div class="amt ${isIn ? 'in' : 'out'}">${isIn ? '+' : '−'}${money(i.amount)}</div>
+      <div class="amt ${sv ? 'sv' : isIn ? 'in' : 'out'}">${isIn ? '+' : '−'}${money(i.amount)}</div>
     </div>`;
   });
   $('list').innerHTML = html;
@@ -667,6 +827,14 @@ function renderForm(){
   $('catChips').innerHTML = CONFIG.CATEGORIES[state.form.type].map(c =>
     `<button type="button" data-c="${esc(c)}" class="${c === state.form.cat ? 'on' : ''}">${EMOJI[c] || '📌'} ${esc(c)}</button>`).join('');
   segButtons($('personSeg'), CONFIG.PEOPLE, state.form.person);
+  const goals = state.savings.g || [];
+  const svForm = (state.form.type === 'Chi' && state.form.cat === SAVE_CAT) || (state.form.type === 'Thu' && state.form.cat === WITHDRAW_CAT);
+  $('goalPickWrap').hidden = !svForm || !goals.length;
+  if (svForm && goals.length){
+    const n = norm($('fNote').value);
+    $('goalPick').innerHTML = goals.map(g => `<button type="button" data-g="${esc(g.name)}" class="${norm(g.name) === n ? 'on' : ''}">🎯 ${esc(g.name)}</button>`).join('') +
+      `<button type="button" data-g="" class="${goals.some(g => norm(g.name) === n) ? '' : 'on'}">Để dành chung</button>`;
+  }
 }
 /* mẫu nhập nhanh: các khoản hay nhập nhất (cùng ghi chú + danh mục) */
 function templates(){
@@ -686,7 +854,7 @@ function noteSuggestions(){
   });
   $('noteList').innerHTML = out.slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
 }
-function openSheet(item){
+function openSheet(item, preset){
   const edit = !!item;
   state.form = edit
     ? { type: item.type, cat: item.cat, person: item.person, editId: item.id, createdAt: item.createdAt, confirmDel: false }
@@ -701,6 +869,7 @@ function openSheet(item){
   $('addBtns').style.gridTemplateColumns = edit ? '1fr' : '1fr 1fr';
   $('delBtn').hidden = !edit; $('delBtn').textContent = 'Xóa giao dịch này';
   const tp = edit ? [] : templates();
+  if (preset){ state.form.type = preset.type; state.form.cat = preset.cat; if (preset.amount) setAmount(preset.amount); }
   $('tpl').hidden = !tp.length;
   $('tpl').innerHTML = tp.map((t, k) => `<button type="button" data-t="${k}">${EMOJI[t.cat] || '📌'} ${esc(t.note)}<small>${short(t.amount)} · ${esc(t.cat)}</small></button>`).join('');
   $('tpl')._items = tp;
@@ -709,7 +878,7 @@ function openSheet(item){
   $('backdrop').hidden = false; $('sheet').hidden = false;
   if (!edit) setTimeout(() => $('fAmount').focus(), 150);
 }
-function closeSheets(){ ['backdrop', 'sheet', 'settings', 'budgetSheet'].forEach(id => $(id).hidden = true); }
+function closeSheets(){ ['backdrop', 'sheet', 'settings', 'budgetSheet', 'savingsSheet'].forEach(id => $(id).hidden = true); }
 const getAmount = () => digits($('fAmount').value);
 const setAmount = n => { $('fAmount').value = n ? nf.format(n) : ''; };
 
@@ -741,7 +910,7 @@ function openBudget(){
   // gợi ý: trung bình chi 3 tháng trước
   const all = view(), avg = {};
   for (let k = 1; k <= 3; k++) inMonth(all, ymShift(ymNow(), -k)).filter(i => i.type === 'Chi').forEach(i => avg[i.cat] = (avg[i.cat] || 0) + i.amount / 3);
-  $('budRows').innerHTML = CONFIG.CATEGORIES.Chi.map(c => `<div class="bud-row"><span>${EMOJI[c] || '📌'} ${esc(c)}</span>
+  $('budRows').innerHTML = CONFIG.CATEGORIES.Chi.filter(c => c !== SAVE_CAT).map(c => `<div class="bud-row"><span>${EMOJI[c] || '📌'} ${esc(c)}</span>
     <input inputmode="numeric" data-b="${esc(c)}" value="${b[c] ? nf.format(b[c]) : ''}" placeholder="${avg[c] ? 'TB ' + short(avg[c]) : 'Không đặt'}"></div>`).join('');
   $('backdrop').hidden = false; $('budgetSheet').hidden = false;
 }
@@ -833,6 +1002,7 @@ $('fNote').addEventListener('input', () => {
   const hit = view().filter(i => norm(i.note) === n).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))[0];
   if (hit){ state.form.type = hit.type; state.form.cat = hit.cat; if (!getAmount()) setAmount(hit.amount); renderForm(); }
 });
+$('fNote').addEventListener('input', () => { if (!$('goalPickWrap').hidden) renderForm(); });
 $('fAmount').addEventListener('input', () => setAmount(getAmount()));
 document.querySelector('.quick').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -848,10 +1018,39 @@ $('delBtn').onclick = () => {
 };
 
 $('budgetBtn').onclick = openBudget;
+$('savingsBtn').onclick = openSavings;
+$('savings').addEventListener('click', e => {
+  if (!e.target.closest('[data-svadd]')) return;
+  const t = totals(view(), state.month), sv = state.savings;
+  const need = sv.m ? Math.max(0, sv.m - t.tsave) : 0;
+  openSheet(null, { type: 'Chi', cat: SAVE_CAT, amount: need });
+});
+$('goalPick').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b) return;
+  $('fNote').value = b.dataset.g; renderForm();
+});
+$('savingsSheet').addEventListener('input', e => { if (e.target.id === 'svMonthly' || e.target.id === 'gTarget') fmtInput(e); });
+$('goalList').addEventListener('click', e => {
+  const b = e.target.closest('[data-gdel]'); if (!b) return;
+  state.goalDraft.splice(Number(b.dataset.gdel), 1); renderGoalList();
+});
+$('gAdd').onclick = addGoalFromInputs;
+$('svClose').onclick = closeSheets;
+$('svSave').onclick = () => {
+  if (!addGoalFromInputs()) return;            // còn mục tiêu đang gõ dở thì thêm luôn
+  const m = digits($('svMonthly').value);
+  state.savings = { m, g: state.goalDraft };
+  // nhắc ghi khoản để dành cố định mỗi tháng (dùng chung cơ chế "khoản cố định")
+  state.recurring = state.recurring.filter(r => !(isSave(r) && r.note === AUTO_NOTE));
+  if ($('svAuto').checked && m) state.recurring.push({ type: 'Chi', cat: SAVE_CAT, amount: m, person: state.me, note: AUTO_NOTE });
+  else if ($('svAuto').checked) toast('Nhập số tiền mỗi tháng để bật nhắc');
+  pushSettings(); closeSheets(); render(); toast('Đã lưu mục tiêu tiết kiệm');
+};
 $('budgetSheet').addEventListener('input', fmtInput);
 $('budClose').onclick = closeSheets;
 $('budSave').onclick = () => {
   const b = {}; const t = digits($('budTotal').value); if (t) b.__total = t;
+  if (state.budgets[SAVE_CAT]) b[SAVE_CAT] = state.budgets[SAVE_CAT];   // giữ nguyên dữ liệu cũ
   document.querySelectorAll('[data-b]').forEach(i => { const v = digits(i.value); if (v) b[i.dataset.b] = v; });
   state.budgets = b; pushSettings(); closeSheets(); render(); toast('Đã lưu ngân sách');
 };
@@ -866,7 +1065,7 @@ $('recurList').addEventListener('click', e => {
   state.recurring.splice(Number(b.dataset.rdel), 1); pushSettings(); renderSettings(); render();
 });
 $('exportBtn').onclick = async () => {
-  const code = 'CT1:' + btoa(unescape(encodeURIComponent(JSON.stringify({ b: state.budgets, r: state.recurring }))));
+  const code = 'CT1:' + btoa(unescape(encodeURIComponent(JSON.stringify({ b: state.budgets, r: state.recurring, s: state.savings }))));
   try{ await navigator.clipboard.writeText(code); toast('Đã sao chép mã – gửi qua Zalo cho người kia'); }
   catch(e){ prompt('Sao chép mã này:', code); }
 };
@@ -877,8 +1076,9 @@ $('importBtn').onclick = async () => {
   try{
     const d = JSON.parse(decodeURIComponent(escape(atob(code.trim().slice(4)))));
     state.budgets = d.b || {}; state.recurring = d.r || [];
+    if (d.s) state.savings = Object.assign({ m: 0, g: [] }, d.s);
     pushSettings();
-    renderSettings(); render(); toast('Đã nhận ngân sách và khoản cố định');
+    renderSettings(); render(); toast('Đã nhận ngân sách, khoản cố định và mục tiêu tiết kiệm');
   }catch(e){ if (code) toast('Mã không đúng'); }
 };
 $('closeSettings').onclick = closeSheets;
