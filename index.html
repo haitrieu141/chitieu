@@ -198,8 +198,12 @@
   .as-row{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:7px 0;border-top:1px solid #f1f3f2}
   .as-row span:first-child{min-width:0;overflow-wrap:anywhere}
   .as-row span:last-child{flex:none;font-variant-numeric:tabular-nums;font-weight:600}
-  .as-edit{padding:8px 0}
-  .as-edit span{min-width:0;overflow-wrap:anywhere}
+  .as-row small{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
+  .as-row span:last-child small{text-align:right}
+  .as-sel{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;outline:0;min-width:0}
+  .as-edit{padding:10px 0;flex-wrap:wrap}
+  .as-edit span{flex:1 0 100%;overflow-wrap:anywhere}
+  .as-edit .as-sel{flex:1;width:auto}
   .as-edit button{color:#b91c1c;font-weight:600;font-size:13px;padding:8px 4px}
   .goal{margin:12px 0}
   .goal .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
@@ -255,7 +259,7 @@
     </section>
 
     <section class="card">
-      <h2><span>💰 Tổng tài sản để dành</span><button id="assetsBtn" type="button">Khoản có sẵn</button></h2>
+      <h2><span>💰 Tổng tài sản để dành</span><button id="assetsBtn" type="button">Sửa chi tiết</button></h2>
       <div id="assets"></div>
     </section>
 
@@ -375,11 +379,15 @@
 <!-- ===== KHOẢN ĐỂ DÀNH CÓ SẴN ===== -->
 <div id="assetsSheet" class="sheet" hidden>
   <div class="grip"></div>
-  <h3>Khoản để dành có sẵn</h3>
+  <h3>Chi tiết tài sản để dành</h3>
   <div class="hint" style="margin:-6px 0 10px">Nhập những gì đã để dành trước khi dùng app, như sổ tiết kiệm, vàng, tiền mặt. Đừng nhập lại khoản đã ghi trong 🐷 Tiết kiệm để khỏi tính hai lần. Khi giá trị thay đổi, sửa số tiền ở đây.</div>
+  <div class="lbl2">Tiền ghi trong 🐷 Tiết kiệm đang để ở</div>
+  <select id="asWhere" class="as-sel" style="margin-bottom:12px"></select>
+  <div class="lbl2">Các khoản có sẵn</div>
   <div id="assetList"></div>
   <div class="goal-add">
-    <input id="aName" class="field" type="text" maxlength="60" placeholder="Tên khoản, VD: Sổ tiết kiệm">
+    <select id="aKind" class="as-sel" style="grid-column:1/-1" aria-label="Loại tài sản"></select>
+    <input id="aName" class="field" style="grid-column:1/-1" type="text" maxlength="60" placeholder="Tên (không bắt buộc), VD: Vietcombank">
     <input id="aAmount" class="field" style="grid-column:1/-1" inputmode="numeric" placeholder="Giá trị hiện tại (đồng)">
   </div>
   <button class="save alt" id="aAdd" type="button" style="margin-top:8px">＋ Thêm khoản</button>
@@ -480,7 +488,7 @@ const state = {
   me: store.get('me', CONFIG.PEOPLE[0]),
   budgets: store.get('budgets', {}),  // { 'Ăn uống': 3000000, ..., __total: 12000000 }
   recurring: store.get('recurring', []), // [{type,cat,amount,person,note}]
-  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}], a: khoản có sẵn [{id,name,amount}] }
+  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}], a: khoản có sẵn [{id,name,amount,k: loại}], w: loại nơi giữ tiền để dành ghi trong app }
   form: { type: 'Chi', cat: null, person: null, editId: null, createdAt: null, confirmDel: false },
   filter: { person: '', type: '', cat: '', q: '' },
   server2: store.get('server2', false), // Apps Script bản 2: có sửa tại chỗ + lưu cài đặt chung
@@ -636,36 +644,53 @@ function renderRecurring(items){
 }
 
 /* ---------- tổng tài sản để dành: luôn tính đến hôm nay, không phụ thuộc tháng đang xem ---------- */
+const ASSET_KINDS = [['bank', '🏦', 'Tài khoản ngân hàng'], ['cash', '💵', 'Tiền mặt'], ['book', '📒', 'Sổ tiết kiệm'],
+  ['gold', '🥇', 'Vàng'], ['invest', '📈', 'Đầu tư (cổ phiếu, quỹ)'], ['other', '📦', 'Khác']];
+const kindOf = k => ASSET_KINDS.some(x => x[0] === k) ? k : 'other';
+const kindOptions = k => ASSET_KINDS.map(([id, ic, name]) => `<option value="${id}"${id === k ? ' selected' : ''}>${ic} ${name}</option>`).join('');
+const savedWhere = () => kindOf(state.savings.w || 'bank');
 function renderAssets(all){
   const own = state.savings.a || [], today = todayStr();
   const saved = netSaved(all.filter(i => i.date <= today));
   const mon = netSaved(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
   const signed = n => (n < 0 ? '−' : '') + money(Math.abs(n));
+  const total = saved + sum(own);
   const [y, m, d] = today.split('-');
-  let html = `<div class="as-total">${signed(saved + sum(own))}</div>
+  let html = `<div class="as-total">${signed(total)}</div>
     <div class="hint">Tính đến hôm nay ${d}/${m}/${y}${mon ? ` · tháng này ${mon > 0 ? 'tăng' : 'giảm'} ${money(Math.abs(mon))}` : ''}</div>`;
-  if (own.length){
-    html += `<div style="margin-top:10px"><div class="as-row"><span>🐷 Để dành ghi trong app</span><span>${signed(saved)}</span></div>` +
-      own.map(a => `<div class="as-row"><span>🏦 ${esc(a.name)}</span><span>${money(a.amount)}</span></div>`).join('') + '</div>';
-  } else html += '<div class="hint">Đã có sổ tiết kiệm, vàng hay tiền mặt từ trước? Bấm "Khoản có sẵn" để cộng vào.</div>';
+  const rows = ASSET_KINDS.map(([id, ic, name]) => {
+    const parts = own.filter(a => kindOf(a.k) === id).map(a => ({ name: a.name, amount: a.amount }));
+    if (saved && savedWhere() === id) parts.unshift({ name: 'Để dành ghi trong app', amount: saved });
+    return { ic, name, parts, v: sum(parts) };
+  }).filter(x => x.parts.length);
+  if (rows.length){
+    const pct = rows.every(x => x.v >= 0) && total > 0;   // có loại bị âm thì tỷ lệ % không có nghĩa
+    html += '<div style="margin-top:10px">' + rows.map(x => `<div class="as-row"><span>${x.ic} ${x.name}
+      ${x.parts.filter(p => x.parts.length > 1 || p.name !== x.name).map(p => `<small>${esc(p.name)}${x.parts.length > 1 ? ': ' + signed(p.amount) : ''}</small>`).join('')}</span>
+      <span>${signed(x.v)}${pct ? `<small>${Math.round(x.v / total * 100)}%</small>` : ''}</span></div>`).join('') + '</div>';
+  }
+  if (!own.length) html += '<div class="hint">Có tiền trong tài khoản, tiền mặt, sổ tiết kiệm hay vàng từ trước? Bấm "Sửa chi tiết" để cộng vào.</div>';
   $('assets').innerHTML = html;
 }
 function openAssets(){
   state.assetDraft = (state.savings.a || []).map(a => Object.assign({}, a));
+  $('asWhere').innerHTML = kindOptions(savedWhere());
+  $('aKind').innerHTML = kindOptions('bank');
   $('aName').value = ''; $('aAmount').value = '';
   renderAssetList();
   $('backdrop').hidden = false; $('assetsSheet').hidden = false;
 }
 function renderAssetList(){
-  $('assetList').innerHTML = state.assetDraft.map((a, k) => `<div class="bud-row as-edit"><span>${esc(a.name)}</span>
-    <input data-aamt="${k}" inputmode="numeric" aria-label="Giá trị ${esc(a.name)}" value="${nf.format(a.amount)}"><button type="button" data-adel="${k}">Xóa</button></div>`).join('');
+  $('assetList').innerHTML = state.assetDraft.length ? state.assetDraft.map((a, k) => `<div class="bud-row as-edit"><span>${esc(a.name)}</span>
+    <select class="as-sel" data-akind="${k}" aria-label="Loại của ${esc(a.name)}">${kindOptions(kindOf(a.k))}</select>
+    <input data-aamt="${k}" inputmode="numeric" aria-label="Giá trị ${esc(a.name)}" value="${nf.format(a.amount)}"><button type="button" data-adel="${k}">Xóa</button></div>`).join('')
+    : '<div class="hint" style="margin-top:0">Chưa có. Thêm ở bên dưới.</div>';
 }
 function addAssetFromInputs(){
-  const name = $('aName').value.trim(), amount = digits($('aAmount').value);
-  if (!name && !amount) return true;
-  if (!name){ toast('Nhập tên khoản'); $('aName').focus(); return false; }
+  const k = $('aKind').value, name = $('aName').value.trim() || ASSET_KINDS.find(x => x[0] === k)[2], amount = digits($('aAmount').value);
+  if (!$('aName').value.trim() && !amount) return true;
   if (!amount){ toast('Nhập giá trị hiện tại'); $('aAmount').focus(); return false; }
-  state.assetDraft.push({ id: newId(), name, amount });
+  state.assetDraft.push({ id: newId(), name, amount, k });
   $('aName').value = ''; $('aAmount').value = '';
   renderAssetList(); return true;
 }
@@ -1112,6 +1137,7 @@ $('svSave').onclick = () => {
 $('assetsBtn').onclick = openAssets;
 $('assetsSheet').addEventListener('input', e => {
   if (e.target.id === 'aName') return;
+  if (e.target.dataset.akind){ state.assetDraft[Number(e.target.dataset.akind)].k = e.target.value; return; }
   fmtInput(e);
   if (e.target.dataset.aamt) state.assetDraft[Number(e.target.dataset.aamt)].amount = digits(e.target.value);
 });
@@ -1123,8 +1149,8 @@ $('aAdd').onclick = addAssetFromInputs;
 $('asClose').onclick = closeSheets;
 $('asSave').onclick = () => {
   if (!addAssetFromInputs()) return;           // còn khoản đang gõ dở thì thêm luôn
-  state.savings = Object.assign({}, state.savings, { a: state.assetDraft.filter(a => a.amount > 0) });
-  pushSettings(); closeSheets(); render(); toast('Đã lưu khoản có sẵn');
+  state.savings = Object.assign({}, state.savings, { a: state.assetDraft.filter(a => a.amount > 0), w: $('asWhere').value });
+  pushSettings(); closeSheets(); render(); toast('Đã lưu chi tiết tài sản');
 };
 $('budgetSheet').addEventListener('input', fmtInput);
 $('budClose').onclick = closeSheets;
