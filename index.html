@@ -194,6 +194,13 @@
   .sv-alert{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
   .sv-tip{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
   .sv-btn{margin-top:10px;width:100%;background:#eff6ff;color:var(--sv);font-weight:700;padding:11px;border-radius:12px}
+  .as-total{font-size:28px;font-weight:750;color:var(--sv);font-variant-numeric:tabular-nums}
+  .as-row{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:7px 0;border-top:1px solid #f1f3f2}
+  .as-row span:first-child{min-width:0;overflow-wrap:anywhere}
+  .as-row span:last-child{flex:none;font-variant-numeric:tabular-nums;font-weight:600}
+  .as-edit{padding:8px 0}
+  .as-edit span{min-width:0;overflow-wrap:anywhere}
+  .as-edit button{color:#b91c1c;font-weight:600;font-size:13px;padding:8px 4px}
   .goal{margin:12px 0}
   .goal .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
   .goal .row span:last-child{font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -245,6 +252,11 @@
       <div class="stat big"><div class="lbl">Còn lại trong tháng</div><div class="val" id="sBal">0 đ</div><div class="cmp" id="cBal"></div></div>
       <div class="stat"><div class="lbl">Tổng thu</div><div class="val in" id="sIn">0 đ</div><div class="cmp" id="cIn"></div></div>
       <div class="stat"><div class="lbl">Tổng chi</div><div class="val out" id="sOut">0 đ</div><div class="cmp" id="cOut"></div></div>
+    </section>
+
+    <section class="card">
+      <h2><span>💰 Tổng tài sản để dành</span><button id="assetsBtn" type="button">Khoản có sẵn</button></h2>
+      <div id="assets"></div>
     </section>
 
     <section class="card">
@@ -360,6 +372,21 @@
   <button class="link" id="svClose" type="button">Đóng</button>
 </div>
 
+<!-- ===== KHOẢN ĐỂ DÀNH CÓ SẴN ===== -->
+<div id="assetsSheet" class="sheet" hidden>
+  <div class="grip"></div>
+  <h3>Khoản để dành có sẵn</h3>
+  <div class="hint" style="margin:-6px 0 10px">Nhập những gì đã để dành trước khi dùng app, như sổ tiết kiệm, vàng, tiền mặt. Đừng nhập lại khoản đã ghi trong 🐷 Tiết kiệm để khỏi tính hai lần. Khi giá trị thay đổi, sửa số tiền ở đây.</div>
+  <div id="assetList"></div>
+  <div class="goal-add">
+    <input id="aName" class="field" type="text" maxlength="60" placeholder="Tên khoản, VD: Sổ tiết kiệm">
+    <input id="aAmount" class="field" style="grid-column:1/-1" inputmode="numeric" placeholder="Giá trị hiện tại (đồng)">
+  </div>
+  <button class="save alt" id="aAdd" type="button" style="margin-top:8px">＋ Thêm khoản</button>
+  <button class="save" id="asSave" type="button" style="margin-top:14px">Lưu</button>
+  <button class="link" id="asClose" type="button">Đóng</button>
+</div>
+
 <!-- ===== CÀI ĐẶT ===== -->
 <div id="settings" class="sheet" hidden>
   <div class="grip"></div>
@@ -453,7 +480,7 @@ const state = {
   me: store.get('me', CONFIG.PEOPLE[0]),
   budgets: store.get('budgets', {}),  // { 'Ăn uống': 3000000, ..., __total: 12000000 }
   recurring: store.get('recurring', []), // [{type,cat,amount,person,note}]
-  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}] }
+  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}], a: khoản có sẵn [{id,name,amount}] }
   form: { type: 'Chi', cat: null, person: null, editId: null, createdAt: null, confirmDel: false },
   filter: { person: '', type: '', cat: '', q: '' },
   server2: store.get('server2', false), // Apps Script bản 2: có sửa tại chỗ + lưu cài đặt chung
@@ -463,7 +490,7 @@ const saveQueue = () => store.set('queue', state.queue);
 
 /* ---------- cài đặt chung (ngân sách, khoản cố định) ---------- */
 function saveSettingsLocal(){ store.set('budgets', state.budgets); store.set('recurring', state.recurring); store.set('savings', state.savings); }
-const hasSavings = sv => !!(sv && (sv.m || (sv.g && sv.g.length)));
+const hasSavings = sv => !!(sv && (sv.m || (sv.g && sv.g.length) || (sv.a && sv.a.length)));
 function pushSettings(){
   saveSettingsLocal();
   if (!state.server2) return;
@@ -574,6 +601,7 @@ function render(){
   $('cBal').textContent = tIn ? 'Đã tiêu ' + Math.round(tOut / tIn * 100) + '% thu nhập' + (tSave > 0 ? ' · để dành ' + Math.round(tSave / tIn * 100) + '%' : '') : '';
 
   renderRecurring(items);
+  renderAssets(all);
   renderSavings(all, items, tIn, tOut, tSave);
   renderBudget(outs, tOut);
   renderCats(outs, tOut);
@@ -605,6 +633,41 @@ function renderRecurring(items){
       person: r.person, note: r.note, createdAt: new Date().toISOString() } }));
     saveQueue(); render(); refresh(true); toast('Đã nhập ' + missing.length + ' khoản cố định');
   };
+}
+
+/* ---------- tổng tài sản để dành: luôn tính đến hôm nay, không phụ thuộc tháng đang xem ---------- */
+function renderAssets(all){
+  const own = state.savings.a || [], today = todayStr();
+  const saved = netSaved(all.filter(i => i.date <= today));
+  const mon = netSaved(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
+  const signed = n => (n < 0 ? '−' : '') + money(Math.abs(n));
+  const [y, m, d] = today.split('-');
+  let html = `<div class="as-total">${signed(saved + sum(own))}</div>
+    <div class="hint">Tính đến hôm nay ${d}/${m}/${y}${mon ? ` · tháng này ${mon > 0 ? 'tăng' : 'giảm'} ${money(Math.abs(mon))}` : ''}</div>`;
+  if (own.length){
+    html += `<div style="margin-top:10px"><div class="as-row"><span>🐷 Để dành ghi trong app</span><span>${signed(saved)}</span></div>` +
+      own.map(a => `<div class="as-row"><span>🏦 ${esc(a.name)}</span><span>${money(a.amount)}</span></div>`).join('') + '</div>';
+  } else html += '<div class="hint">Đã có sổ tiết kiệm, vàng hay tiền mặt từ trước? Bấm "Khoản có sẵn" để cộng vào.</div>';
+  $('assets').innerHTML = html;
+}
+function openAssets(){
+  state.assetDraft = (state.savings.a || []).map(a => Object.assign({}, a));
+  $('aName').value = ''; $('aAmount').value = '';
+  renderAssetList();
+  $('backdrop').hidden = false; $('assetsSheet').hidden = false;
+}
+function renderAssetList(){
+  $('assetList').innerHTML = state.assetDraft.map((a, k) => `<div class="bud-row as-edit"><span>${esc(a.name)}</span>
+    <input data-aamt="${k}" inputmode="numeric" aria-label="Giá trị ${esc(a.name)}" value="${nf.format(a.amount)}"><button type="button" data-adel="${k}">Xóa</button></div>`).join('');
+}
+function addAssetFromInputs(){
+  const name = $('aName').value.trim(), amount = digits($('aAmount').value);
+  if (!name && !amount) return true;
+  if (!name){ toast('Nhập tên khoản'); $('aName').focus(); return false; }
+  if (!amount){ toast('Nhập giá trị hiện tại'); $('aAmount').focus(); return false; }
+  state.assetDraft.push({ id: newId(), name, amount });
+  $('aName').value = ''; $('aAmount').value = '';
+  renderAssetList(); return true;
 }
 
 /* ---------- tiết kiệm ---------- */
@@ -639,7 +702,7 @@ function renderSavings(all, items, tIn, tOut, tSave){
   if (cur && spare > 0 && tIn){
     html += `<div class="sv-tip">💡 Thu trừ chi tháng này còn dư <b>${money(spare)}</b>. Có thể để dành thêm${sv.m && tSave < sv.m ? ' ' + money(Math.min(spare, sv.m - tSave)) + ' để đạt mục tiêu' : ''}.</div>`;
   }
-  html += `<div class="sv-total"><span>Tổng đã để dành đến nay</span><b>${money(total)}</b></div>`;
+  if (!cur) html += `<div class="sv-total"><span>Đã để dành tính đến hết tháng ${Number(state.month.slice(5))}/${state.month.slice(0, 4)}</span><b>${money(total)}</b></div>`;
   if (goals.length){
     html += '<div class="sv-sub">Mục tiêu dài hạn</div>' + goals.map(g => {
       const got = goalSaved(upTo, g), p = g.target ? got / g.target : 0, left = g.target - got;
@@ -878,7 +941,7 @@ function openSheet(item, preset){
   $('backdrop').hidden = false; $('sheet').hidden = false;
   if (!edit) setTimeout(() => $('fAmount').focus(), 150);
 }
-function closeSheets(){ ['backdrop', 'sheet', 'settings', 'budgetSheet', 'savingsSheet'].forEach(id => $(id).hidden = true); }
+function closeSheets(){ ['backdrop', 'sheet', 'settings', 'budgetSheet', 'savingsSheet', 'assetsSheet'].forEach(id => $(id).hidden = true); }
 const getAmount = () => digits($('fAmount').value);
 const setAmount = n => { $('fAmount').value = n ? nf.format(n) : ''; };
 
@@ -1039,12 +1102,29 @@ $('svClose').onclick = closeSheets;
 $('svSave').onclick = () => {
   if (!addGoalFromInputs()) return;            // còn mục tiêu đang gõ dở thì thêm luôn
   const m = digits($('svMonthly').value);
-  state.savings = { m, g: state.goalDraft };
+  state.savings = Object.assign({}, state.savings, { m, g: state.goalDraft });   // giữ nguyên khoản có sẵn
   // nhắc ghi khoản để dành cố định mỗi tháng (dùng chung cơ chế "khoản cố định")
   state.recurring = state.recurring.filter(r => !(isSave(r) && r.note === AUTO_NOTE));
   if ($('svAuto').checked && m) state.recurring.push({ type: 'Chi', cat: SAVE_CAT, amount: m, person: state.me, note: AUTO_NOTE });
   else if ($('svAuto').checked) toast('Nhập số tiền mỗi tháng để bật nhắc');
   pushSettings(); closeSheets(); render(); toast('Đã lưu mục tiêu tiết kiệm');
+};
+$('assetsBtn').onclick = openAssets;
+$('assetsSheet').addEventListener('input', e => {
+  if (e.target.id === 'aName') return;
+  fmtInput(e);
+  if (e.target.dataset.aamt) state.assetDraft[Number(e.target.dataset.aamt)].amount = digits(e.target.value);
+});
+$('assetList').addEventListener('click', e => {
+  const b = e.target.closest('[data-adel]'); if (!b) return;
+  state.assetDraft.splice(Number(b.dataset.adel), 1); renderAssetList();
+});
+$('aAdd').onclick = addAssetFromInputs;
+$('asClose').onclick = closeSheets;
+$('asSave').onclick = () => {
+  if (!addAssetFromInputs()) return;           // còn khoản đang gõ dở thì thêm luôn
+  state.savings = Object.assign({}, state.savings, { a: state.assetDraft.filter(a => a.amount > 0) });
+  pushSettings(); closeSheets(); render(); toast('Đã lưu khoản có sẵn');
 };
 $('budgetSheet').addEventListener('input', fmtInput);
 $('budClose').onclick = closeSheets;
