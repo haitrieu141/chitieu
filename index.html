@@ -410,6 +410,7 @@
   <datalist id="noteList"></datalist>
   <div class="lbl2">Danh mục</div>
   <div class="chips" id="catChips"></div>
+  <div class="hint" id="aiaHint" style="margin:-4px 0 10px" hidden>Ghi chú có chữ <b>AIA</b> thì tính là để dành và cộng vào tổng tài sản. Bảo hiểm khác vẫn là khoản chi.</div>
   <div id="goalPickWrap" hidden>
     <div class="lbl2">Cho mục tiêu</div>
     <div class="chips" id="goalPick"></div>
@@ -468,7 +469,7 @@
 <div id="assetsSheet" class="sheet" hidden>
   <div class="grip"></div>
   <h3>Chi tiết tài sản để dành</h3>
-  <div class="hint" style="margin:-6px 0 10px">Nhập những gì đã để dành trước khi dùng app, như sổ tiết kiệm, vàng, tiền mặt. Đừng nhập lại khoản đã ghi trong 🐷 Tiết kiệm để khỏi tính hai lần. Khi giá trị thay đổi, sửa số tiền ở đây.</div>
+  <div class="hint" style="margin:-6px 0 10px">Nhập những gì đã để dành trước khi dùng app, như sổ tiết kiệm, vàng, tiền mặt. Tiền AIA đã đóng trước khi dùng app thì chọn loại 🛡️ Bảo hiểm. Đừng nhập lại khoản đã ghi trong 🐷 Tiết kiệm hoặc lần đóng AIA đã ghi trong app, để khỏi tính hai lần. Khi giá trị thay đổi, sửa số tiền ở đây.</div>
   <div class="lbl2">Tiền ghi trong 🐷 Tiết kiệm đang để ở</div>
   <select id="asWhere" class="as-sel" style="margin-bottom:12px"></select>
   <div class="lbl2">Các khoản có sẵn</div>
@@ -593,7 +594,11 @@ const EMOJI = {
 const SAVE_CAT = 'Tiết kiệm', WITHDRAW_CAT = 'Rút tiết kiệm';
 const isSave = i => i.type === 'Chi' && i.cat === SAVE_CAT;
 const isWithdraw = i => i.type === 'Thu' && i.cat === WITHDRAW_CAT;
-const isSaving = i => isSave(i) || isWithdraw(i);
+/* Bảo hiểm AIA: khoản "Chi" danh mục Bảo hiểm, ghi chú có chữ AIA. Coi như để dành: không tính là chi tiêu, cộng vào tổng tài sản.
+   Không tính vào mục tiêu để dành mỗi tháng. Bảo hiểm khác (xe, y tế…) vẫn là chi tiêu. */
+const INS_CAT = 'Bảo hiểm';
+const isAia = i => i.type === 'Chi' && i.cat === INS_CAT && words(i.note).includes(' aia ');
+const isSaving = i => isSave(i) || isWithdraw(i) || isAia(i);
 /* Khoản tài sản có sẵn: mỗi khoản là một dòng trên Sheets (Thu, danh mục "Tài sản · <loại>", ghi chú = tên)
    để đồng bộ giữa hai máy y như giao dịch. Không tính vào thu / chi, không hiện trong danh sách giao dịch. */
 const ASSET_CAT = 'Tài sản · ';
@@ -837,9 +842,11 @@ const view = () => allRows().filter(i => !isAssetRow(i) && !isCfgRow(i));   // g
 const sum = arr => arr.reduce((s, i) => s + i.amount, 0);
 const inMonth = (all, ym) => all.filter(i => i.date.startsWith(ym));
 const incomes = arr => arr.filter(i => i.type === 'Thu' && !isWithdraw(i));
-const spends = arr => arr.filter(i => i.type === 'Chi' && !isSave(i));
+const spends = arr => arr.filter(i => i.type === 'Chi' && !isSave(i) && !isAia(i));
 const netSaved = arr => sum(arr.filter(isSave)) - sum(arr.filter(isWithdraw));
-function totals(all, ym){ const m = inMonth(all, ym); return { tin: sum(incomes(m)), tout: sum(spends(m)), tsave: netSaved(m) }; }
+const aiaPaid = arr => sum(arr.filter(isAia));
+const putAside = arr => netSaved(arr) + aiaPaid(arr);   // tiết kiệm + bảo hiểm AIA
+function totals(all, ym){ const m = inMonth(all, ym); return { tin: sum(incomes(m)), tout: sum(spends(m)), tsave: putAside(m) }; }
 
 /* ---------- vẽ màn hình ---------- */
 function cmpText(cur, prev, goodWhenDown, prevName){
@@ -858,7 +865,7 @@ function render(){
   const all = view();
   const items = inMonth(all, state.month);
   const ins = incomes(items), outs = spends(items);
-  const tIn = sum(ins), tOut = sum(outs), tSave = netSaved(items), bal = tIn - tOut - tSave;
+  const tIn = sum(ins), tOut = sum(outs), tSave = putAside(items), bal = tIn - tOut - tSave;
   // tháng đang chạy: chỉ so cùng số ngày (ngày 1 đến hôm nay); ngày cuối tháng thì so cả tháng
   const today = todayStr(), now = new Date(), lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const part = state.month === ymNow() && now.getDate() < lastDay, prevYm = ymShift(state.month, -1);
@@ -878,7 +885,7 @@ function render(){
   renderLoans();
   renderTeach(items);
   document.querySelector('[data-go="teachCard"]').hidden = $('teachCard').hidden;
-  renderSavings(all, items, tIn, tOut, tSave);
+  renderSavings(all, items, tIn, tOut, netSaved(items));
   renderBudget(all, outs, tOut);
   renderCats(outs, tOut);
   renderTrend(all);
@@ -887,7 +894,7 @@ function render(){
   const names = [...new Set([...CONFIG.PEOPLE, ...items.map(i => i.person).filter(Boolean)])];
   $('people').innerHTML = names.map(p => {
     const pi = sum(ins.filter(i => i.person === p)), po = sum(outs.filter(i => i.person === p));
-    const ps = netSaved(items.filter(i => i.person === p));
+    const ps = putAside(items.filter(i => i.person === p));
     return `<div class="person"><b>${esc(p)}</b>
       <div><span>Thu</span><span class="in">${money(pi)}</span></div>
       <div><span>Chi</span><span class="out">${money(po)}</span></div>
@@ -940,7 +947,7 @@ async function latest(){ while (state.syncing) await new Promise(ok => setTimeou
 
 /* ---------- tổng tài sản để dành: luôn tính đến hôm nay, không phụ thuộc tháng đang xem ---------- */
 const ASSET_KINDS = [['bank', '🏦', 'Tài khoản ngân hàng'], ['cash', '💵', 'Tiền mặt'], ['book', '📒', 'Sổ tiết kiệm'],
-  ['gold', '🥇', 'Vàng'], ['invest', '📈', 'Đầu tư (cổ phiếu, quỹ)'], ['other', '📦', 'Khác']];
+  ['gold', '🥇', 'Vàng'], ['invest', '📈', 'Đầu tư (cổ phiếu, quỹ)'], ['insure', '🛡️', INS_CAT], ['other', '📦', 'Khác']];
 const kindOf = k => ASSET_KINDS.some(x => x[0] === k) ? k : 'other';
 const kindOptions = k => ASSET_KINDS.map(([id, ic, name]) => `<option value="${id}"${id === k ? ' selected' : ''}>${ic} ${name}</option>`).join('');
 const kindName = k => ASSET_KINDS.find(x => x[0] === kindOf(k))[2];
@@ -1012,11 +1019,12 @@ function migrateAssets(){
   setLegacyAssets([]);
 }
 const savedWhere = () => kindOf(state.savings.w || 'bank');
-function assetTotal(all){ return netSaved(all.filter(i => i.date <= todayStr())) + sum(assetsNow()) + sum(loans().map(l => ({ amount: l.dir === 'lend' ? l.left : -l.left }))); }
+function assetTotal(all){ return putAside(all.filter(i => i.date <= todayStr())) + sum(assetsNow()) + sum(loans().map(l => ({ amount: l.dir === 'lend' ? l.left : -l.left }))); }
 function renderAssets(all){
   const own = assetsNow(), today = todayStr();
   const saved = netSaved(all.filter(i => i.date <= today));
-  const mon = netSaved(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
+  const aia = aiaPaid(all.filter(i => i.date <= today));
+  const mon = putAside(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
   const signed = n => (n < 0 ? '−' : '') + money(Math.abs(n));
   const total = assetTotal(all);
   const [y, m, d] = today.split('-');
@@ -1032,6 +1040,7 @@ function renderAssets(all){
     }
     if (id === 'gold' && parts.length && own.every(a => kindOf(a.k) !== 'gold' || a.gold)) parts = [{ name, amount: sum(parts) }];   // từng loại đã có trong bảng vàng bên dưới
     if (saved && savedWhere() === id) parts.unshift({ name: 'Để dành ghi trong app', amount: saved });
+    if (aia && id === 'insure') parts.unshift({ name: 'AIA đã đóng, ghi trong app', amount: aia });
     return { ic, name, parts, v: sum(parts) };
   }).filter(x => x.parts.length);
   [['lend', '🤝', 'Đang cho mượn', 1], ['borrow', '🧾', 'Đang nợ', -1]].forEach(([dir, ic, name, sign]) => {
@@ -1300,7 +1309,7 @@ function staleAssets(){
 function monthReport(ym){
   const all = view(), part = ym === ymNow() && new Date().getDate() < new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   const items = inMonth(part ? all.filter(i => i.date <= todayStr()) : all, ym), prevYm = ymShift(ym, -1), prev = inMonth(part ? all.filter(i => i.date <= prevYm + todayStr().slice(7)) : all, prevYm);
-  const tin = sum(incomes(items)), outs = spends(items), tout = sum(outs), ts = netSaved(items), left = tin - tout - ts;
+  const tin = sum(incomes(items)), outs = spends(items), tout = sum(outs), ts = putAside(items), left = tin - tout - ts;
   const by = a => { const m = {}; a.forEach(i => m[i.cat] = (m[i.cat] || 0) + i.amount); return m; }, now = by(outs), old = by(spends(prev));
   const ups = Object.keys(now).map(c => ({ c, d: now[c] - (old[c] || 0), o: old[c] || 0 })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
   const downs = Object.keys(old).map(c => ({ c, d: old[c] - (now[c] || 0) })).filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
@@ -1368,7 +1377,8 @@ function renderSavings(all, items, tIn, tOut, tSave){
     html += `<div class="budget-total"><div class="row"><span><b>Tháng này đã để dành</b></span><span class="sv">${money(tSave)}</span></div></div>`;
   }
   // gợi ý: thu − chi − đã để dành
-  const spare = tIn - tOut - tSave;
+  const aia = aiaPaid(items), spare = tIn - tOut - tSave - aia;
+  if (aia) html += `<div class="hint">Chưa gồm ${money(aia)} đóng bảo hiểm AIA tháng này, khoản đó nằm trong tổng tài sản.</div>`;
   if (cur && spare > 0 && tIn){
     html += `<div class="sv-tip">💡 Thu trừ chi tháng này còn dư <b>${money(spare)}</b>. Có thể để dành thêm${sv.m && tSave < sv.m ? ' ' + money(Math.min(spare, sv.m - tSave)) + ' để đạt mục tiêu' : ''}.</div>`;
   }
@@ -1507,7 +1517,7 @@ function renderTrend(all){
 }
 
 function foundTotals(list, f){
-  const a = sum(incomes(list)), b = sum(spends(list)), s = netSaved(list), out = [];
+  const a = sum(incomes(list)), b = sum(spends(list)), s = putAside(list), out = [];
   if (f.type === 'Thu' || (!f.type && a)) out.push('Thu ' + money(a));
   if (f.type === 'Chi' || (!f.type && b)) out.push('Chi ' + money(b));
   if (f.type === 'Save' || (!f.type && s)) out.push('Để dành ' + money(s));
@@ -1581,6 +1591,7 @@ function renderForm(){
   segButtons($('personSeg'), CONFIG.PEOPLE, state.form.person);
   const goals = state.savings.g || [];
   const svForm = (state.form.type === 'Chi' && state.form.cat === SAVE_CAT) || (state.form.type === 'Thu' && state.form.cat === WITHDRAW_CAT);
+  $('aiaHint').hidden = !(state.form.type === 'Chi' && state.form.cat === INS_CAT);
   $('goalPickWrap').hidden = !svForm || !goals.length;
   if (svForm && goals.length){
     const cur = goalOf($('fNote').value), n = cur ? norm(cur.name) : '';
@@ -1647,8 +1658,8 @@ const setAmount = n => { $('fAmount').value = n ? nf.format(n) : ''; };
 
 /* vừa ghi một khoản chi làm danh mục tới 80% hoặc vượt hạn mức → báo luôn */
 function budgetWarn(item){
-  const lim = state.budgets[item.cat]; if (!lim || item.type !== 'Chi' || isSave(item) || item.date.slice(0, 7) !== ymNow()) return '';
-  const s = sum(inMonth(view(), ymNow()).filter(i => i.type === 'Chi' && i.cat === item.cat));
+  const lim = state.budgets[item.cat]; if (!lim || item.type !== 'Chi' || isSaving(item) || item.date.slice(0, 7) !== ymNow()) return '';
+  const s = sum(inMonth(view(), ymNow()).filter(i => i.type === 'Chi' && i.cat === item.cat && !isAia(i)));
   return s > lim ? ` · ⚠️ ${item.cat} vượt ${short(s - lim)}` : s >= lim * .8 ? ` · ${item.cat} đã dùng ${Math.round(s / lim * 100)}%` : '';
 }
 function save(keepOpen){
