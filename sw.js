@@ -1,6 +1,6 @@
 /* Service worker: giúp app mở nhanh và mở được khi mạng yếu.
    Khi sửa index.html, đổi số phiên bản bên dưới (v1 → v2) để máy tải bản mới. */
-const CACHE = 'chitieu-v9';
+const CACHE = 'chitieu-v10';
 const ASSETS = ['./', 'index.html', 'manifest.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
