@@ -447,6 +447,10 @@ const SAVE_CAT = 'Tiết kiệm', WITHDRAW_CAT = 'Rút tiết kiệm';
 const isSave = i => i.type === 'Chi' && i.cat === SAVE_CAT;
 const isWithdraw = i => i.type === 'Thu' && i.cat === WITHDRAW_CAT;
 const isSaving = i => isSave(i) || isWithdraw(i);
+/* Khoản tài sản có sẵn: mỗi khoản là một dòng trên Sheets (Thu, danh mục "Tài sản · <loại>", ghi chú = tên)
+   để đồng bộ giữa hai máy y như giao dịch. Không tính vào thu / chi, không hiện trong danh sách giao dịch. */
+const ASSET_CAT = 'Tài sản · ';
+const isAssetRow = i => String(i.cat || '').startsWith(ASSET_CAT);
 const AUTO_NOTE = 'Để dành hằng tháng';
 const COLORS = ['#0f766e','#f59e0b','#3b82f6','#ec4899','#8b5cf6','#ef4444','#10b981','#94a3b8'];
 
@@ -488,7 +492,7 @@ const state = {
   me: store.get('me', CONFIG.PEOPLE[0]),
   budgets: store.get('budgets', {}),  // { 'Ăn uống': 3000000, ..., __total: 12000000 }
   recurring: store.get('recurring', []), // [{type,cat,amount,person,note}]
-  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}], a: khoản có sẵn [{id,name,amount,k: loại}], w: loại nơi giữ tiền để dành ghi trong app }
+  savings: store.get('savings', { m: 0, g: [] }), // { m: mục tiêu mỗi tháng, g: [{id,name,target,due:'2027-06'}], a: khoản có sẵn kiểu cũ, được migrateAssets() chuyển thành dòng trên Sheets, w: loại nơi giữ tiền để dành ghi trong app }
   form: { type: 'Chi', cat: null, person: null, editId: null, createdAt: null, confirmDel: false },
   filter: { person: '', type: '', cat: '', q: '' },
   server2: store.get('server2', false), // Apps Script bản 2: có sửa tại chỗ + lưu cài đặt chung
@@ -557,7 +561,7 @@ async function refresh(quiet){
       if (res.error === 'PIN'){ lockApp('Mã PIN đã thay đổi, vui lòng nhập lại.'); return; }
       throw new Error(res.error);
     }
-    state.items = res.items; store.set('cache', state.items); applyServer(res);
+    state.items = res.items; store.set('cache', state.items); applyServer(res); migrateAssets();
     if (!quiet) toast('Đã cập nhật');
   }catch(e){
     if (e.pin){ lockApp('Mã PIN đã thay đổi, vui lòng nhập lại.'); return; }
@@ -569,13 +573,14 @@ async function refresh(quiet){
 }
 
 /* dữ liệu hiển thị = dữ liệu Sheets + thao tác đang chờ gửi */
-function view(){
+function allRows(){
   const deleted = new Set(state.queue.filter(q => q.action === 'delete').map(q => q.id));
   const map = new Map();
   state.items.forEach(i => map.set(i.id, i));
   state.queue.filter(q => q.action === 'add' || q.action === 'update').forEach(q => map.set(q.item.id, Object.assign({ pending: true }, q.item)));
   return [...map.values()].filter(i => !deleted.has(i.id)).map(i => Object.assign({}, i, { amount: Number(i.amount) || 0, date: String(i.date).slice(0, 10) }));
 }
+const view = () => allRows().filter(i => !isAssetRow(i));        // giao dịch thật, không gồm khoản tài sản có sẵn
 const sum = arr => arr.reduce((s, i) => s + i.amount, 0);
 const inMonth = (all, ym) => all.filter(i => i.date.startsWith(ym));
 const incomes = arr => arr.filter(i => i.type === 'Thu' && !isWithdraw(i));
@@ -648,9 +653,28 @@ const ASSET_KINDS = [['bank', '🏦', 'Tài khoản ngân hàng'], ['cash', '�
   ['gold', '🥇', 'Vàng'], ['invest', '📈', 'Đầu tư (cổ phiếu, quỹ)'], ['other', '📦', 'Khác']];
 const kindOf = k => ASSET_KINDS.some(x => x[0] === k) ? k : 'other';
 const kindOptions = k => ASSET_KINDS.map(([id, ic, name]) => `<option value="${id}"${id === k ? ' selected' : ''}>${ic} ${name}</option>`).join('');
+const kindName = k => ASSET_KINDS.find(x => x[0] === kindOf(k))[2];
+const assetFromRow = i => ({ id: i.id, name: String(i.note || ''), amount: i.amount, k: (ASSET_KINDS.find(x => ASSET_CAT + x[2] === i.cat) || ['other'])[0] });
+const assetToRow = a => ({ id: a.id, date: todayStr(), type: 'Thu', cat: ASSET_CAT + kindName(a.k), amount: a.amount, person: state.me, note: a.name, createdAt: new Date().toISOString() });
+/* khoản kiểu cũ chưa chuyển (id chưa từng chuyển từ máy này và chưa có trên Sheets) */
+function oldAssets(){
+  const done = new Set([...store.get('assetsMoved', []), ...allRows().map(i => i.id)]);
+  return (state.savings.a || []).filter(a => !done.has(a.id));
+}
+const assetsNow = () => [...allRows().filter(isAssetRow).map(assetFromRow), ...oldAssets()];
+/* bản trước lưu khoản có sẵn trong cài đặt chung → đưa lên Sheets thành từng dòng. Chỉ gọi khi đã có dữ liệu Sheets mới nhất. */
+function migrateAssets(){
+  const old = state.savings.a || []; if (!old.length) return;
+  oldAssets().forEach(a => state.queue.push({ action: 'add', item: assetToRow(a) }));
+  saveQueue();
+  store.set('assetsMoved', [...new Set([...store.get('assetsMoved', []), ...old.map(a => a.id)])]);
+  state.savings = Object.assign({}, state.savings); delete state.savings.a;
+  pushSettings();
+  if (state.syncing) state.again = true; else refresh(true);
+}
 const savedWhere = () => kindOf(state.savings.w || 'bank');
 function renderAssets(all){
-  const own = state.savings.a || [], today = todayStr();
+  const own = assetsNow(), today = todayStr();
   const saved = netSaved(all.filter(i => i.date <= today));
   const mon = netSaved(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
   const signed = n => (n < 0 ? '−' : '') + money(Math.abs(n));
@@ -672,8 +696,22 @@ function renderAssets(all){
   if (!own.length) html += '<div class="hint">Có tiền trong tài khoản, tiền mặt, sổ tiết kiệm hay vàng từ trước? Bấm "Sửa chi tiết" để cộng vào.</div>';
   $('assets').innerHTML = html;
 }
+function saveAssets(base, next){
+  const before = new Map(base.map(a => [a.id, a])), keep = new Set(next.map(a => a.id));
+  const legacy = new Set((state.savings.a || []).map(a => a.id));
+  base.filter(a => !keep.has(a.id) && !legacy.has(a.id)).forEach(a => queueDelete(a.id));
+  next.forEach(a => {
+    const b = before.get(a.id);
+    if (legacy.has(a.id)) return;
+    if (!b) state.queue.push({ action: 'add', item: assetToRow(a) });
+    else if (b.amount !== a.amount || kindOf(b.k) !== kindOf(a.k)) queueUpdate(a.id, assetToRow(Object.assign({}, a, { id: newId() })));
+  });
+  if (legacy.size) state.savings = Object.assign({}, state.savings, { a: next.filter(a => legacy.has(a.id)) });   // chưa chuyển (đang mất mạng): sửa tại chỗ
+  saveSettingsLocal(); saveQueue();
+}
 function openAssets(){
-  state.assetDraft = (state.savings.a || []).map(a => Object.assign({}, a));
+  state.assetBase = assetsNow();                 // so với lúc mở để chỉ gửi phần thay đổi, không đè khoản máy kia vừa thêm
+  state.assetDraft = state.assetBase.map(a => Object.assign({}, a));
   $('asWhere').innerHTML = kindOptions(savedWhere());
   $('aKind').innerHTML = kindOptions('bank');
   $('aName').value = ''; $('aAmount').value = '';
@@ -896,14 +934,14 @@ function queueDelete(id){
 }
 function addItem(item){ state.queue.push({ action: 'add', item }); saveQueue(); render(); refresh(true); }
 function deleteItem(id){ queueDelete(id); saveQueue(); render(); refresh(true); toast('Đã xóa'); }
-function updateItem(oldId, item){
+function updateItem(oldId, item){ queueUpdate(oldId, item); saveQueue(); render(); refresh(true); }
+function queueUpdate(oldId, item){
   if (state.server2){                       // sửa ngay tại dòng cũ trên Sheets
     item.id = oldId;
     const pa = state.queue.find(q => q.action === 'add' && q.item.id === oldId);
     if (pa) pa.item = item;                 // chưa gửi thì sửa luôn bản đang chờ
     else { state.queue = state.queue.filter(q => !(q.action === 'update' && q.item.id === oldId)); state.queue.push({ action: 'update', item }); }
   } else { queueDelete(oldId); state.queue.push({ action: 'add', item }); }   // Apps Script cũ: xóa + thêm
-  saveQueue(); render(); refresh(true);
 }
 
 /* ---------- bảng nhập ---------- */
@@ -1031,7 +1069,7 @@ $('pinForm').addEventListener('submit', async e => {
   try{
     const res = await apiGet({ action: 'list' });
     if (!res.ok){ $('pinErr').textContent = res.error === 'PIN' ? 'Sai mã PIN' : res.error; state.pin = ''; return; }
-    store.set('pin', pin); state.items = res.items; store.set('cache', res.items); applyServer(res);
+    store.set('pin', pin); state.items = res.items; store.set('cache', res.items); applyServer(res); migrateAssets();
     $('pinErr').textContent = ''; showApp();
   }catch(err){
     state.pin = ''; $('pinErr').textContent = 'Không kết nối được. Kiểm tra mạng hoặc đường link Apps Script.';
@@ -1149,8 +1187,9 @@ $('aAdd').onclick = addAssetFromInputs;
 $('asClose').onclick = closeSheets;
 $('asSave').onclick = () => {
   if (!addAssetFromInputs()) return;           // còn khoản đang gõ dở thì thêm luôn
-  state.savings = Object.assign({}, state.savings, { a: state.assetDraft.filter(a => a.amount > 0), w: $('asWhere').value });
-  pushSettings(); closeSheets(); render(); toast('Đã lưu chi tiết tài sản');
+  saveAssets(state.assetBase, state.assetDraft.filter(a => a.amount > 0));
+  if ($('asWhere').value !== savedWhere()){ state.savings = Object.assign({}, state.savings, { w: $('asWhere').value }); pushSettings(); }
+  closeSheets(); render(); refresh(true); toast('Đã lưu chi tiết tài sản');
 };
 $('budgetSheet').addEventListener('input', fmtInput);
 $('budClose').onclick = closeSheets;
@@ -1183,7 +1222,7 @@ $('importBtn').onclick = async () => {
     const d = JSON.parse(decodeURIComponent(escape(atob(code.trim().slice(4)))));
     state.budgets = d.b || {}; state.recurring = d.r || [];
     if (d.s) state.savings = Object.assign({ m: 0, g: [] }, d.s);
-    pushSettings();
+    pushSettings(); migrateAssets();
     renderSettings(); render(); toast('Đã nhận ngân sách, khoản cố định và mục tiêu tiết kiệm');
   }catch(e){ if (code) toast('Mã không đúng'); }
 };
