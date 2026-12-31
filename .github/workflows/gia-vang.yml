@@ -1,0 +1,26 @@
+name: Cập nhật giá vàng
+on:
+  schedule:
+    - cron: '17 0-14 * * *'     # mỗi giờ một lần, từ 7 giờ đến 21 giờ Việt Nam
+  workflow_dispatch:
+  push:                          # chạy thử khi sửa phần lấy giá
+    paths: ['.github/scripts/gia_vang.py', '.github/workflows/gia-vang.yml']
+permissions:
+  contents: write
+concurrency:
+  group: gia-vang-${{ github.ref }}
+jobs:
+  gia-vang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/gia_vang.py
+      - run: |
+          git add gia-vang.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Cập nhật giá vàng'
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

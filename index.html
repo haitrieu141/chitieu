@@ -805,7 +805,7 @@ async function refresh(quiet){
       throw new Error(res.error);
     }
     takeServer(res);
-    online = true; if (!state.queue.length) snapAssets();
+    online = true; await loadGold(); if (!state.queue.length) snapAssets();
     if (!quiet) toast('Đã cập nhật');
   }catch(e){
     if (e.pin){ lockApp('Mã PIN đã thay đổi, vui lòng nhập lại.'); return; }
@@ -952,7 +952,40 @@ function oldAssets(){
   const done = new Set([...store.get('assetsMoved', []), ...allRows().map(i => i.id)]);
   return legacyAssets().filter(a => !done.has(a.id));
 }
-const assetsNow = () => [...allRows().filter(isAssetRow).map(assetFromRow), ...oldAssets()];
+const assetsSaved = () => [...allRows().filter(isAssetRow).map(assetFromRow), ...oldAssets()];
+/* giá vàng hôm nay: GitHub tự lấy từ trang của tiệm mỗi giờ (.github/scripts/gia_vang.py), app chỉ đọc.
+   Chỉ dùng để tính lúc hiển thị; số tiền đã ghi trên Sheets giữ nguyên. Mất mạng thì dùng giá lấy lần trước. */
+const GOLD_URL = 'https://raw.githubusercontent.com/haitrieu141/chitieu/main/gia-vang.json';
+let goldAt = 0;
+async function loadGold(){
+  if (Date.now() - goldAt < 10 * 60e3) return;
+  try{
+    const g = await (await fetch(GOLD_URL, { cache: 'no-cache' })).json();
+    if (g && g.shops && Object.keys(g.shops).length){ goldAt = Date.now(); store.set('gold', g); }
+  }catch(e){}
+}
+/* giá tiệm mua vào cho một loại vàng; tiệm không có giá online thì lấy giá mua vào thấp nhất trong các tiệm có giá */
+function goldPrice(base){
+  const shops = (store.get('gold', null) || {}).shops || {}, n = norm(base).replace(/\s+/g, ' ');
+  const kind = (n.match(/(?:^|\s)(98|97|96|610)(?=\s|$)/) || [])[1] || '9999';
+  const buy = s => s.prices[kind] && s.prices[kind].buy, own = Object.keys(shops).find(k => n.includes(k));
+  if (own) return buy(shops[own]) ? { price: buy(shops[own]), shop: shops[own], own: true } : null;
+  const s = Object.values(shops).filter(buy).sort((a, b) => buy(a) - buy(b))[0];
+  return s ? { price: buy(s), shop: s, own: false } : null;
+}
+function assetsNow(){
+  return assetsSaved().map(a => { const g = goldOf(a), p = g && goldPrice(g.base);
+    return p ? Object.assign({}, a, { saved: a.amount, amount: Math.round(g.q * p.price), gold: p, base: g.base }) : a; });
+}
+function goldNote(own){
+  const live = own.filter(a => a.gold); if (!live.length) return '';
+  const when = t => t.slice(11, 16) + ' ngày ' + t.slice(8, 10) + '/' + t.slice(5, 7);
+  const shops = [...new Map(live.map(a => [a.gold.shop.name, a.gold.shop])).values()], est = [...new Set(live.filter(a => !a.gold.own).map(a => a.base))];
+  const d = sum(live) - live.reduce((t, a) => t + a.saved, 0), old = shops.some(s => Date.now() - new Date(s.updated) > 4 * 864e5);
+  return `<div class="hint">🥇 Vàng tính theo giá tiệm mua vào hôm nay. ${shops.map(s => `${esc(s.name)} cập nhật lúc ${when(s.updated)}`).join(', ')}.${
+    est.length ? ` ${est.map(esc).join(', ')} không có giá online nên tạm tính theo giá ${esc(live.find(a => !a.gold.own).gold.shop.name)}.` : ''}${
+    d ? ` So với giá đã ghi: <b>${d > 0 ? 'tăng' : 'giảm'} ${money(Math.abs(d))}</b>.` : ''}${old ? ' <b>⚠️ Giá đã cũ hơn 4 ngày.</b>' : ''}</div>`;
+}
 /* bản trước lưu khoản có sẵn trong cài đặt chung → đưa lên Sheets thành từng dòng. Chỉ gọi khi đã có dữ liệu Sheets mới nhất. */
 function migrateAssets(){
   const old = legacyAssets(); if (!old.length) return;
@@ -976,9 +1009,9 @@ function renderAssets(all){
     let parts = own.filter(a => kindOf(a.k) === id).map(a => ({ name: a.name, amount: a.amount }));
     if (id === 'gold'){                 // gộp các khoản cùng loại vàng, cộng số chỉ
       const g = new Map();
-      own.filter(a => kindOf(a.k) === id).forEach(a => { const x = goldOf(a), key = x ? norm(x.base) : a.id, e = g.get(key) || { base: x ? x.base : a.name, q: 0, amount: 0 };
+      own.filter(a => kindOf(a.k) === id).forEach(a => { const x = goldOf(a), key = x ? norm(x.base) : a.id, e = g.get(key) || { base: x ? x.base : a.name, q: 0, amount: 0, gold: a.gold };
         e.q += x ? x.q : 0; e.amount += a.amount; g.set(key, e); });
-      parts = [...g.values()].map(e => ({ name: e.base + (e.q ? ' · ' + qtyText(e.q) + ' chỉ' : ''), amount: e.amount }));
+      parts = [...g.values()].map(e => ({ name: e.base + (e.q ? ' · ' + qtyText(e.q) + ' chỉ' + (e.gold ? ' × ' + nf.format(e.gold.price) : '') : ''), amount: e.amount }));
     }
     if (saved && savedWhere() === id) parts.unshift({ name: 'Để dành ghi trong app', amount: saved });
     return { ic, name, parts, v: sum(parts) };
@@ -994,7 +1027,7 @@ function renderAssets(all){
       <span>${signed(x.v)}${pct ? `<small>${Math.round(x.v / total * 100)}%</small>` : ''}</span></div>`).join('') + '</div>';
   }
   if (!own.length) html += '<div class="hint">Có tiền trong tài khoản, tiền mặt, sổ tiết kiệm hay vàng từ trước? Bấm "Sửa chi tiết" để cộng vào.</div>';
-  $('assets').innerHTML = html + assetHistory();
+  $('assets').innerHTML = html + goldNote(own) + assetHistory();
 }
 function saveAssets(base, next){
   const before = new Map(base.map(a => [a.id, a])), keep = new Set(next.map(a => a.id));
@@ -1010,7 +1043,7 @@ function saveAssets(base, next){
   saveQueue();
 }
 function openAssets(){
-  state.assetBase = assetsNow();                 // so với lúc mở để chỉ gửi phần thay đổi, không đè khoản máy kia vừa thêm
+  state.assetBase = assetsSaved();                 // so với lúc mở để chỉ gửi phần thay đổi, không đè khoản máy kia vừa thêm
   state.assetDraft = state.assetBase.map(a => goldDraft(Object.assign({}, a)));
   $('asWhere').innerHTML = kindOptions(savedWhere());
   $('aKind').innerHTML = kindOptions('bank');
@@ -1029,10 +1062,10 @@ function goldGroups(){
 function renderAssetList(){
   const groups = goldGroups();
   $('assetList').innerHTML = !state.assetDraft.length ? '<div class="hint" style="margin-top:0">Chưa có. Thêm ở bên dưới.</div>'
-    : (groups.length ? '<div class="lbl2">🥇 Giá 1 chỉ hôm nay</div>' + groups.map(g => { const lo = Math.min(...g.prices), hi = Math.max(...g.prices);
+    : (groups.length ? '<div class="lbl2">🥇 Giá 1 chỉ đã ghi (lúc mua)</div>' + groups.map(g => { const lo = Math.min(...g.prices), hi = Math.max(...g.prices);
         return `<div class="bud-row"><span>${esc(g.name)}<small class="hint" style="display:block;margin:0">${qtyText(g.q)} chỉ</small></span>
           <input data-gp="${esc(g.key)}" inputmode="numeric" aria-label="Giá 1 chỉ ${esc(g.name)}" value="${lo === hi && lo ? nf.format(lo) : ''}" placeholder="${short(lo)} – ${short(hi)}"></div>`; }).join('') +
-        '<div class="hint" style="margin-bottom:14px">Sửa giá ở đây thì mọi khoản cùng loại vàng tự tính lại.</div>' : '') +
+        '<div class="hint" style="margin-bottom:14px">Giá này để so lời lỗ. Tổng tài sản tự tính theo giá vàng hôm nay lấy từ web tiệm.</div>' : '') +
       state.assetDraft.map((a, k) => `<div class="bud-row as-edit"><span>${esc(a.q ? a.base : a.name)}</span>
     ${kindOf(a.k) === 'gold' ? `<label>Số chỉ <input data-aq="${k}" inputmode="decimal" value="${a.q ? qtyText(a.q) : ''}" placeholder="VD: 2,5"></label>` : ''}
     <select class="as-sel" data-akind="${k}" aria-label="Loại của ${esc(a.name)}">${kindOptions(kindOf(a.k))}</select>
@@ -1043,14 +1076,14 @@ function showAmounts(){ state.assetDraft.forEach((a, k) => { const el = document
 function assetKindChanged(){
   const gold = $('aKind').value === 'gold';
   $('aQty').hidden = !gold; $('aName').placeholder = gold ? 'Loại vàng, VD: Kim Khánh Việt Hùng' : 'Tên (không bắt buộc), VD: Vietcombank';
-  $('aAmount').placeholder = gold ? 'Giá 1 chỉ (đồng)' : 'Giá trị hiện tại (đồng)';
+  $('aAmount').placeholder = gold ? 'Giá 1 chỉ lúc mua (đồng)' : 'Giá trị hiện tại (đồng)';
 }
 function addAssetFromInputs(){
   const k = $('aKind').value, typed = $('aName').value.trim(), v = digits($('aAmount').value), q = k === 'gold' ? parseQty($('aQty').value) : 0;
   const name = typed || ASSET_KINDS.find(x => x[0] === k)[2];
   if (!typed && !v && !q) return true;
   if (k === 'gold' && !q){ toast('Nhập số chỉ'); $('aQty').focus(); return false; }
-  if (!v){ toast(q ? 'Nhập giá 1 chỉ' : 'Nhập giá trị hiện tại'); $('aAmount').focus(); return false; }
+  if (!v){ toast(q ? 'Nhập giá 1 chỉ lúc mua' : 'Nhập giá trị hiện tại'); $('aAmount').focus(); return false; }
   state.assetDraft.push(q ? { id: newId(), name, base: name, q, price: v, amount: Math.round(q * v), k, touched: true } : { id: newId(), name, amount: v, k });
   $('aName').value = ''; $('aAmount').value = ''; $('aQty').value = '';
   renderAssetList(); return true;
@@ -1071,6 +1104,7 @@ function snapYm(note){
 }
 function snapAssets(){
   const total = Math.round(assetTotal(view())), ym = ymNow(); if (total <= 0) return;
+  if (!store.get('gold', null) && assetsSaved().some(goldOf)) return;   // chưa có giá vàng thì chưa chốt số tổng
   const old = cfgRows('Tài sản tháng').filter(i => snapYm(i.note) === ym);
   if (old.length && old[0].amount === total) return;
   const sent = store.get('snapSent', {});
