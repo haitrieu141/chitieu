@@ -1,6 +1,6 @@
 /* Service worker: giúp app mở nhanh và mở được khi mạng yếu.
    Khi sửa index.html, đổi số phiên bản bên dưới (v1 → v2) để máy tải bản mới. */
-const CACHE = 'chitieu-v13';
+const CACHE = 'chitieu-v14';
 const ASSETS = ['./', 'index.html', 'manifest.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
@@ -16,9 +16,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // dữ liệu Google Sheets: luôn lấy mới
-  e.respondWith(
-    fetch(e.request.url, { cache: 'no-cache' })     // hỏi lại máy chủ, không dùng bản cũ trong bộ nhớ đệm
-      .then(res => { if (res.ok){ const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
-  );
+  // mở ngay bằng bản đã lưu, đồng thời lặng lẽ tải bản mới cho lần sau; chưa lưu thì mới chờ mạng
+  const fresh = fetch(e.request.url, { cache: 'no-cache' })
+    .then(async res => { if (res.ok){ const c = await caches.open(CACHE); await c.put(e.request, res.clone()); } return res; });
+  e.waitUntil(fresh.catch(() => {}));
+  e.respondWith(caches.match(e.request).then(hit => hit || fresh.catch(() => caches.match('index.html'))));
 });
