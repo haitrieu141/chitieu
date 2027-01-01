@@ -172,6 +172,8 @@
   .toast{position:fixed;left:50%;bottom:calc(92px + var(--bot));transform:translateX(-50%);background:#111827;color:#fff;
     padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
+  .toast button{margin:-6px -8px -6px 10px;padding:8px 10px;color:#5eead4;font-weight:700}
+  .toast.act{pointer-events:auto;white-space:nowrap}
 
   /* ---------- bổ sung bản 2 ---------- */
   .stat .cmp{font-size:12px;margin-top:3px;color:var(--muted);font-weight:600}
@@ -205,7 +207,13 @@
 
   .recur{background:#fffbeb;border:1px solid #fde68a;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:14px}
   .recur b{display:block;margin-bottom:4px}
-  .recur button{margin-top:8px;background:#f59e0b;color:#fff;font-weight:700;padding:9px 14px;border-radius:10px}
+  .recur button{margin:8px 8px 0 0;background:#f59e0b;color:#fff;font-weight:700;padding:9px 14px;border-radius:10px}
+  .recur button.sec{background:#fff;color:#92400e;border:1px solid #fde68a}
+  .recur button:disabled{opacity:.6}
+  .rc-row{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #fef3c7}
+  .rc-row span{flex:1;min-width:0}
+  .recur .rc-row button{margin:0;padding:9px 11px;font-size:13px}
+  .set-when{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 10px}
 
   .search{display:flex;gap:8px;margin-bottom:8px}
   .search input{flex:1;border:1px solid var(--line);border-radius:12px;padding:9px 12px;outline:0;min-width:0}
@@ -445,7 +453,11 @@
     <div><div class="lbl2">Của ai</div><div class="seg" id="personSeg"></div></div>
     <div><div class="lbl2">Ngày</div><input id="fDate" class="field" type="date"></div>
   </div>
-  <label class="check" id="recurWrap"><input type="checkbox" id="fRecur"> Khoản cố định hằng tháng (nhắc nhập mỗi tháng)</label>
+  <label class="check" id="recurWrap"><input type="checkbox" id="fRecur"> Khoản cố định (nhắc nhập định kỳ)</label>
+  <div class="set-when" id="recurWhen" hidden>
+    <select id="fEvery" class="as-sel" aria-label="Bao lâu nhắc một lần"></select>
+    <select id="fDay" class="as-sel" aria-label="Nhắc từ ngày nào"></select>
+  </div>
   <div class="btns2" id="addBtns">
     <button class="save alt" id="saveMoreBtn" type="button">Lưu &amp; nhập tiếp</button>
     <button class="save" id="saveBtn" type="button">Lưu</button>
@@ -588,7 +600,7 @@
   <h3>Cài đặt</h3>
   <div class="lbl2">Tôi là (mặc định khi nhập)</div>
   <div class="seg" id="meSeg"></div>
-  <div class="lbl2" style="margin-top:14px">Khoản cố định hằng tháng</div>
+  <div class="lbl2" style="margin-top:14px">Khoản cố định</div>
   <div id="recurList"></div>
   <div class="hint">✅ Ngân sách, khoản cố định và mục tiêu tiết kiệm tự đồng bộ giữa hai máy qua Google Sheets (các dòng "Cài đặt · …", đừng xóa).</div>
   <button class="link" id="lockBtn" type="button" style="color:#b91c1c">Khóa app trên máy này (nhập lại PIN)</button>
@@ -670,9 +682,13 @@ const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ
 const digits = v => Number(String(v || '').replace(/\D/g, '')) || 0;
 
 let toastT;
-function toast(msg){
-  const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+/* undo: việc cần làm khi bấm "Hoàn tác". low: tin phụ (mất mạng…), không được che mất nút Hoàn tác đang hiện */
+function toast(msg, undo, low){
+  const t = $('toast'); if (low && t.classList.contains('act')) return;
+  const hide = () => t.classList.remove('show', 'act');
+  t.textContent = msg; t.classList.add('show'); t.classList.toggle('act', !!undo);
+  if (undo){ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Hoàn tác'; b.onclick = () => { clearTimeout(toastT); hide(); undo(); }; t.append(b); }
+  clearTimeout(toastT); toastT = setTimeout(hide, undo ? 7000 : 2600);
 }
 
 /* hộp hỏi của app, thay cho confirm() của trình duyệt */
@@ -690,6 +706,7 @@ const state = {
   items: store.get('cache', []),      // dữ liệu từ Google Sheets
   queue: store.get('queue', []),      // thao tác chưa gửi được (khi mất mạng)
   month: ymNow(),
+  nowYm: ymNow(),                     // tháng hiện tại ở lần vẽ gần nhất, để biết lúc sang tháng mới
   me: store.get('me', CONFIG.PEOPLE[0]),
   budgets: store.get('budgets', {}),  // { 'Ăn uống': 3000000, ..., __total: 12000000 }
   recurring: store.get('recurring', []), // [{type,cat,amount,person,note}]
@@ -705,14 +722,17 @@ const state = {
 const saveQueue = () => store.set('queue', state.queue);
 
 /* ---------- cài đặt chung (ngân sách, khoản cố định, mục tiêu) ---------- */
+/* lịch nhắc: tháng bắt đầu, thêm "n15" (nhắc từ ngày 15) và "k3" (3 tháng một lần) nếu có */
+const recurWhen = r => (r.from || ymNow()) + (r.day ? ' n' + r.day : '') + (r.every > 1 ? ' k' + r.every : '');
+function parseWhen(t){ const [from, ...x] = String(t || '').split(' '), v = k => Number((x.find(y => y[0] === k) || '').slice(1)) || 0; return { from, day: v('n'), every: v('k') || 1 }; }
 const recurKey = r => [r.type, r.cat, r.person, norm(r.note)].join('|');
 /* cài đặt → danh sách dòng, mỗi dòng có một khóa riêng để hai máy sửa hai mục khác nhau không đè nhau */
 function cfgToRows(c){
   const out = new Map(), put = (key, name, amount, note, x) => { if (amount > 0) out.set(key, Object.assign({ type: 'Chi', cat: CFG_CAT + name, amount, person: '', note }, x)); };
   Object.entries(c.b || {}).forEach(([k, v]) => put('b|' + k, 'Ngân sách', v, k === '__total' ? 'Tổng chi' : k));
-  (c.r || []).forEach(r => put('r|' + recurKey(r), 'Khoản cố định', r.amount, [r.cat, r.from || ymNow(), r.note || ''].join(' | '), { type: r.type, person: r.person }));
+  (c.r || []).forEach(r => put('r|' + recurKey(r), 'Khoản cố định', r.amount, [r.cat, recurWhen(r), r.note || ''].join(' | '), { type: r.type, person: r.person }));
   (c.st || []).forEach(x => put('h|' + norm(x.name), 'Học sinh', x.fee, x.name));
-  if (c.roll) put('roll', 'Chuyển dư ngân sách', 1, c.roll);
+  if (c.roll) put('roll', 'Chuyển dư ngân sách', 1, 'Tháng ' + c.roll);
   const s = c.s || {};
   put('m', 'Để dành mỗi tháng', s.m || 0, 'Mục tiêu');
   if (s.w) put('w', 'Nơi để tiền', 1, s.w);
@@ -727,11 +747,11 @@ function cfgFromRows(rows){
     let key, set;
     if (kind === 'Ngân sách'){ const k = note === 'Tổng chi' ? '__total' : note; key = 'b|' + k; set = () => c.b[k] = i.amount; }
     else if (kind === 'Khoản cố định'){
-      const v = { type: i.type, cat: part[0], from: part[1], note: part.slice(2).join(' | '), amount: i.amount, person: i.person };
+      const v = { type: i.type, cat: part[0], ...parseWhen(part[1]), note: part.slice(2).join(' | '), amount: i.amount, person: i.person };
       key = 'r|' + recurKey(v); set = () => c.r.unshift(v);
     }
     else if (kind === 'Học sinh'){ key = 'h|' + norm(note); set = () => c.st.unshift({ name: note, fee: i.amount }); }
-    else if (kind === 'Chuyển dư ngân sách'){ key = 'roll'; set = () => c.roll = note; }
+    else if (kind === 'Chuyển dư ngân sách'){ key = 'roll'; set = () => c.roll = snapYm(note); }
     else if (kind === 'Để dành mỗi tháng'){ key = 'm'; set = () => c.s.m = i.amount; }
     else if (kind === 'Nơi để tiền'){ key = 'w'; set = () => c.s.w = note; }
     else if (kind === 'Mục tiêu'){
@@ -794,28 +814,51 @@ function takeServer(res){
 }
 
 /* ---------- gọi Google Sheets ---------- */
-async function apiGet(params){
-  const q = new URLSearchParams(Object.assign({}, params, { pin: state.pin, t: Date.now() }));
-  const r = await fetch(CONFIG.API_URL + '?' + q.toString());
-  return r.json();
+/* quá thời gian mà chưa trả lời thì coi như mất mạng, để lần đồng bộ sau không bị kẹt */
+async function call(url, opt, ms){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try{ return await (await fetch(url, Object.assign({ signal: c.signal }, opt))).json(); }
+  finally{ clearTimeout(t); }
 }
-async function apiPost(body){
-  const r = await fetch(CONFIG.API_URL, {
+function apiGet(params){
+  const q = new URLSearchParams(Object.assign({}, params, { pin: state.pin, t: Date.now() }));
+  return call(CONFIG.API_URL + '?' + q.toString(), {}, 25e3);
+}
+function apiPost({ action, item, id }){
+  return call(CONFIG.API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // tránh lỗi CORS với Apps Script
-    body: JSON.stringify(Object.assign({}, body, { pin: state.pin }))
-  });
-  return r.json();
+    body: JSON.stringify({ action, item, id, pin: state.pin })
+  }, 30e3);
 }
 
+const pinError = () => Object.assign(new Error('PIN'), { pin: true });
+/* khoản thêm đã gửi mà chưa nhận được trả lời (mạng đứt, tắt app giữa chừng): có thể đã lên Sheets rồi.
+   Xem lại bảng trước khi gửi tiếp, để không thành hai dòng. */
+async function checkTried(){
+  const again = state.queue.filter((q, k) => q.tried && !q.err && !state.queue.slice(0, k).some(d => d.action === 'delete' && d.id === q.item.id));
+  if (!again.length) return;
+  const res = await apiGet({ action: 'list' });
+  if (!res.ok) throw res.error === 'PIN' ? pinError() : new Error(res.error);
+  const ids = new Set(res.items.map(i => i.id));
+  again.forEach(op => {
+    const same = JSON.stringify(op.item) === op.tried; delete op.tried;
+    if (!ids.has(op.item.id) || !state.queue.includes(op)) return;
+    if (same){ state.queue = state.queue.filter(q => q !== op); applyLocal(op); } else op.action = 'update';   // đã sửa thêm trong lúc chờ
+  });
+  saveQueue();
+}
 async function flushQueue(){
+  await checkTried();
   let op;
   while ((op = state.queue.find(q => !q.err))){    // khoản bị từ chối nằm lại chờ người dùng quyết định
     let res;
     state.sending = op;
+    if (op.action === 'add'){ op.tried = JSON.stringify(op.item); saveQueue(); }
     try{ res = await apiPost(op); }          // lỗi mạng sẽ ném ra ngoài, giữ lại hàng đợi
     finally{ state.sending = null; }
-    if (!res.ok && res.error === 'PIN') throw Object.assign(new Error('PIN'), { pin: true });
+    delete op.tried;
+    if (!res.ok && res.error === 'PIN'){ saveQueue(); throw pinError(); }
     if (res.ok){ state.queue = state.queue.filter(q => q !== op); applyLocal(op); }
     else rejectOp(op, String(res.error || 'không rõ lý do'));
     saveQueue();
@@ -866,7 +909,7 @@ async function refresh(quiet){
     if (!quiet) toast('Đã cập nhật');
   }catch(e){
     if (e.pin){ lockApp('Mã PIN đã thay đổi, vui lòng nhập lại.'); return; }
-    toast(state.queue.some(q => !q.err) ? 'Mất mạng – giao dịch sẽ tự gửi khi có mạng' : 'Không kết nối được, đang xem dữ liệu đã lưu');
+    toast(state.queue.some(q => !q.err) ? 'Mất mạng – giao dịch sẽ tự gửi khi có mạng' : 'Không kết nối được, đang xem dữ liệu đã lưu', null, true);
   }finally{
     state.syncing = false; $('syncBtn').classList.remove('spin'); render();
     const again = state.again; state.again = false;
@@ -876,11 +919,10 @@ async function refresh(quiet){
 
 /* dữ liệu hiển thị = dữ liệu Sheets + thao tác đang chờ gửi */
 function allRows(){
-  const deleted = new Set(state.queue.filter(q => q.action === 'delete').map(q => q.id));
   const map = new Map();
   state.items.forEach(i => map.set(i.id, i));
-  state.queue.filter(q => q.action === 'add' || q.action === 'update').forEach(q => map.set(q.item.id, Object.assign({ pending: true, err: q.err }, q.item)));
-  return [...map.values()].filter(i => !deleted.has(i.id)).map(i => Object.assign({}, i, { amount: Number(i.amount) || 0, date: String(i.date).slice(0, 10) }));
+  state.queue.forEach(q => q.action === 'delete' ? map.delete(q.id) : map.set(q.item.id, Object.assign({ pending: true, err: q.err }, q.item)));   // đúng thứ tự thao tác: xóa rồi hoàn tác thì hiện lại
+  return [...map.values()].map(i => Object.assign({}, i, { amount: Number(i.amount) || 0, date: String(i.date).slice(0, 10) }));
 }
 const view = () => allRows().filter(i => !isAssetRow(i) && !isCfgRow(i));   // giao dịch thật, không gồm tài sản có sẵn và cài đặt
 const sum = arr => arr.reduce((s, i) => s + i.amount, 0);
@@ -901,8 +943,14 @@ function cmpText(cur, prev, goodWhenDown, prevName){
   return `<span class="${cls}">${up ? '▲' : '▼'} ${short(Math.abs(d))} (${pct}%)</span> so với ${prevName}`;
 }
 
+/* app mở sẵn qua đêm: sang tháng mới thì chuyển theo, trừ khi đang xem một tháng cũ */
+function rollMonth(){
+  const now = ymNow(); if (now === state.nowYm) return;
+  if (state.month === state.nowYm){ state.month = now; state.listAll = false; }
+  state.nowYm = now;
+}
 function render(){
-  loadCfg(); renderFailed();
+  rollMonth(); loadCfg(); renderFailed();
   const [y, m] = state.month.split('-');
   $('monthLabel').textContent = 'Tháng ' + Number(m) + '/' + y;
 
@@ -958,33 +1006,52 @@ function renderAlerts(){
 
 /* id cố định cho mỗi khoản cố định trong từng tháng: nhận ra khoản đã nhập dù ghi chú bị sửa, và hai máy nhập trùng chỉ ra một khoản */
 function recurId(r, ym){ let h = 5381; for (const ch of recurKey(r)) h = (h * 33 + ch.codePointAt(0)) >>> 0; return 'rc' + ym.replace('-', '') + h.toString(36); }
+const monthGap = (a, b) => { const [y, m] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y) * 12 + m2 - m; };
+/* tháng ym có đến kỳ không; tháng đang chạy thì còn phải đến ngày nhắc (ngày 31 mà tháng ngắn thì tính ngày cuối tháng) */
+function recurDue(r, ym){
+  if (r.from && (ym < r.from || monthGap(r.from, ym) % (r.every || 1))) return false;
+  if (ym !== ymNow() || !r.day) return true;
+  const d = new Date(); return d.getDate() >= Math.min(r.day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate());
+}
+const SKIP = 'Bỏ qua khoản cố định';         // mỗi lần bỏ qua là một dòng cài đặt, nên máy kia cũng thôi nhắc
 function missingRecurring(ym){
-  const items = inMonth(view(), ym), used = new Set(), left = [];
-  state.recurring.filter(r => !r.from || ym >= r.from).forEach(r => {
+  const items = inMonth(view(), ym), used = new Set(), left = [], skip = new Set(cfgRows(SKIP).map(refOf));
+  state.recurring.filter(r => recurDue(r, ym)).forEach(r => {
     const byId = items.find(i => i.id === recurId(r, ym)); if (byId) used.add(byId.id); else left.push(r);
   });
   return left.filter(r => !(isSave(r) && r.note === AUTO_NOTE && netSaved(items) >= r.amount)).filter(r => {   // đã để dành đủ thì thôi nhắc; mỗi giao dịch chỉ tính cho một khoản cố định, đúng người
     const hit = items.find(i => !used.has(i.id) && recurKey(i) === recurKey(r)); if (hit) used.add(hit.id); return !hit;
-  });
+  }).filter(r => !skip.has(recurId(r, ym)));
 }
 function renderRecurring(){
   const missing = state.month > ymNow() ? [] : missingRecurring(state.month);
   if (!missing.length){ $('recur').innerHTML = ''; return; }
-  $('recur').innerHTML = `<div class="recur"><b>📅 ${missing.length} khoản cố định chưa nhập tháng ${Number(state.month.slice(5))}</b>
-    ${missing.map(r => esc((r.note || r.cat) + ' ' + short(r.amount) + ' (' + r.person + ')')).join(' · ')}
-    <br><button type="button" id="recurAdd">Nhập hết ${missing.length} khoản</button></div>`;
-  $('recurAdd').onclick = async () => {
-    const ym = state.month;
-    if (state.recurBusy) return;
-    state.recurBusy = true; $('recurAdd').textContent = 'Đang kiểm tra…';
-    try{ await Promise.race([latest(), new Promise(ok => setTimeout(ok, 8000))]); }   // xem máy kia đã nhập chưa
-    finally{ state.recurBusy = false; }
-    const date = ym === ymNow() ? todayStr() : ym + '-01', todo = missingRecurring(ym), ids = new Set(allRows().map(i => i.id));
-    todo.forEach(r => { const id = recurId(r, ym);
-      state.queue.push({ action: 'add', item: { id: ids.has(id) ? newId() : id, date, type: r.type, cat: r.cat, amount: r.amount,
-        person: r.person, note: r.note, createdAt: new Date().toISOString() } }); });
-    saveQueue(); render(); refresh(true); toast(todo.length ? 'Đã nhập ' + todo.length + ' khoản cố định' : 'Máy kia đã nhập rồi');
-  };
+  const off = state.recurBusy ? ' disabled' : '', m = Number(state.month.slice(5));
+  $('recur').innerHTML = `<div class="recur"><b>📅 ${missing.length} khoản cố định chưa nhập tháng ${m}</b>
+    ${missing.map(r => `<div class="rc-row"><span>${esc(r.note || r.cat)}<small class="hint" style="display:block;margin:0">${short(r.amount)} · ${esc(r.person)}</small></span>
+      <button type="button" data-rc="add" data-k="${esc(recurKey(r))}"${off}>Nhập</button><button type="button" class="sec" data-rc="skip" data-k="${esc(recurKey(r))}"${off}>Bỏ qua</button></div>`).join('')}
+    ${state.recurBusy ? '<div class="hint">Đang kiểm tra máy kia…</div>' : missing.length > 1 ? `<button type="button" data-rc="add">Nhập hết ${missing.length} khoản</button><button type="button" class="sec" data-rc="skip">Bỏ qua hết</button>` : ''}
+    <div class="hint">Bỏ qua thì cả hai máy thôi nhắc trong tháng ${m}.</div></div>`;
+}
+/* key: một khoản; bỏ trống: tất cả khoản đang nhắc */
+const pickRecurring = (ym, key) => missingRecurring(ym).filter(r => !key || recurKey(r) === key);
+function skipRecurring(key){
+  const ym = state.month, rows = pickRecurring(ym, key).map(r => cfgItem(SKIP, { note: recurId(r, ym) + ' | ' + (r.note || r.cat).replace(/\|/g, '/') }));
+  rows.forEach(item => state.queue.push({ action: 'add', item }));
+  saveQueue(); render(); refresh(true);
+  toast(rows.length > 1 ? `Đã bỏ qua ${rows.length} khoản` : 'Đã bỏ qua tháng này', () => { rows.forEach(i => queueDelete(i.id)); saveQueue(); render(); refresh(true); });
+}
+async function addRecurring(key){
+  const ym = state.month;
+  if (state.recurBusy) return;
+  state.recurBusy = true; renderRecurring();
+  try{ await Promise.race([latest(), new Promise(ok => setTimeout(ok, 8000))]); }   // xem máy kia đã nhập chưa
+  finally{ state.recurBusy = false; }
+  const date = ym === ymNow() ? todayStr() : ym + '-01', todo = pickRecurring(ym, key), ids = new Set(allRows().map(i => i.id));
+  todo.forEach(r => { const id = recurId(r, ym);
+    state.queue.push({ action: 'add', item: { id: ids.has(id) ? newId() : id, date, type: r.type, cat: r.cat, amount: r.amount,
+      person: r.person, note: r.note, createdAt: new Date().toISOString() } }); });
+  saveQueue(); render(); refresh(true); toast(todo.length ? 'Đã nhập ' + todo.length + ' khoản cố định' : 'Máy kia đã nhập rồi');
 }
 async function latest(){ while (state.syncing) await new Promise(ok => setTimeout(ok, 100)); await refresh(true); }
 
@@ -1340,8 +1407,16 @@ function renderNotes(all){
   const mv = store.get('moveOff', false) ? [] : moveHints();
   if (mv.length) out.push(`<div class="note"><b>🗂️ ${mv.length} khoản cũ hợp với danh mục mới</b>${[...new Set(mv.map(m => m.to))].map(x => EMOJI[x] + ' ' + x).join(' · ')}<br>
     <button type="button" data-n="move">Xem và chuyển</button><button type="button" class="sec" data-n="movex">Không cần</button></div>`);
+  const today = todayStr(), later = store.get('loanLater', {});
+  const late = loans().filter(l => l.left > 0 && l.due && l.due <= today && !(later[l.id] > today));
+  if (late.length) out.push(`<div class="note"><b>🤝 ${late.length > 1 ? late.length + ' khoản mượn đến hẹn trả' : (late[0].dir === 'lend' ? esc(late[0].name) + ' đến hẹn trả mình' : 'Đến hẹn trả ' + esc(late[0].name))}</b>${
+    late.map(l => `${esc(l.name)} ${short(l.left)}, hẹn ${dmy(l.due)}`).join(' · ')}<br><button type="button" data-n="loan" data-id="${esc(late[0].id)}">Xem</button><button type="button" class="sec" data-n="loanx">Nhắc lại sau 7 ngày</button></div>`);
+  const over = overBudget(all);
+  if (over.length && store.get('overSeen', '') !== overKey(over)) out.push(`<div class="note"><b>⚠️ Vượt ngân sách tháng ${Number(ymNow().slice(5))}</b>${
+    over.map(x => `${x.k === '__total' ? 'Tổng chi' : esc(x.k)} vượt ${short(x.s - x.lim)}`).join(' · ')}<br><button type="button" data-n="over">Xem</button><button type="button" class="sec" data-n="overx">Đã biết</button></div>`);
   $('notes').innerHTML = out.join('');
 }
+const overKey = over => ymNow() + '|' + over.map(x => x.k).sort().join('|');   // vượt thêm mục mới thì báo lại
 /* tiền mặt / ngân hàng chưa được xem lại trong tháng này */
 function staleAssets(){
   const names = ['bank', 'cash'].map(k => ASSET_CAT + kindName(k)), rows = allRows().filter(i => names.includes(i.cat));
@@ -1486,20 +1561,28 @@ function addGoalFromInputs(){
 }
 
 function budgetCls(p){ return p > 1 ? 'over' : p >= .8 ? 'warn' : ''; }
+/* hạn mức của một tháng, đã cộng phần dư (hoặc trừ phần vượt) của tháng liền trước, tính theo hạn mức hiện tại */
+function limits(all, ym){
+  const pm = ymShift(ym, -1), on = state.roll && pm >= state.roll, pOuts = on ? spends(inMonth(all, pm)) : [], set = state.budgets, b = {}, carry = {};
+  Object.keys(set).filter(k => set[k] > 0).forEach(k => { carry[k] = on ? set[k] - sum(k === '__total' ? pOuts : pOuts.filter(i => i.cat === k)) : 0; b[k] = Math.max(0, set[k] + carry[k]); });
+  return { pm, b, carry };
+}
+const ratio = (s, lim) => lim > 0 ? s / lim : s > 0 ? 2 : 1;      // hạn mức đã hết sạch từ tháng trước
+function overBudget(all){
+  const { b } = limits(all, ymNow()), outs = spends(inMonth(all, ymNow()));
+  return Object.keys(b).filter(k => k !== SAVE_CAT).map(k => ({ k, lim: b[k], s: sum(k === '__total' ? outs : outs.filter(i => i.cat === k)) })).filter(x => x.s > x.lim);
+}
 function renderBudget(all, outs, tOut){
-  // phần dư (hoặc vượt) của tháng liền trước, tính theo hạn mức hiện tại
-  const pm = ymShift(state.month, -1), carryOn = state.roll && pm >= state.roll, pOuts = carryOn ? spends(inMonth(all, pm)) : [];
-  const set = state.budgets, b = {}, carry = {};
-  Object.keys(set).forEach(k => { carry[k] = carryOn ? set[k] - sum(k === '__total' ? pOuts : pOuts.filter(i => i.cat === k)) : 0; b[k] = Math.max(1, set[k] + carry[k]); });
+  const { pm, b, carry } = limits(all, state.month);
   const carryText = k => carry[k] ? `<div class="hint" style="margin-top:3px">${carry[k] > 0 ? 'Gồm ' + money(carry[k]) + ' dư từ' : 'Đã trừ ' + money(-carry[k]) + ' tiêu vượt'} tháng ${Number(pm.slice(5))}</div>` : '';
-  const cats = Object.keys(b).filter(k => k !== '__total' && k !== SAVE_CAT && b[k] > 0);
-  if (!b.__total && !cats.length){
+  const cats = Object.keys(b).filter(k => k !== '__total' && k !== SAVE_CAT);
+  if (b.__total == null && !cats.length){
     $('budget').innerHTML = '<div class="empty">Chưa đặt ngân sách. Bấm "Đặt ngân sách" để đặt hạn mức chi mỗi tháng, app sẽ báo khi sắp vượt.</div>';
     return;
   }
   let html = '';
-  if (b.__total){
-    const p = tOut / b.__total, left = b.__total - tOut;
+  if (b.__total != null){
+    const p = ratio(tOut, b.__total), left = b.__total - tOut;
     let extra = '';
     if (state.month === ymNow()){
       const d = new Date(), daysLeft = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
@@ -1510,7 +1593,7 @@ function renderBudget(all, outs, tOut){
       <div class="bar"><i class="${budgetCls(p)}" style="width:${Math.min(100, Math.max(2, p * 100))}%"></i></div>
       <div class="hint">${left >= 0 ? 'Còn ' + money(left) : '⚠️ Đã vượt ' + money(-left)}${extra ? '<br>' + extra : ''}</div>${carryText('__total')}</div>`;
   }
-  const rows = cats.map(c => { const s = sum(outs.filter(i => i.cat === c)); return { c, s, lim: b[c], p: s / b[c] }; })
+  const rows = cats.map(c => { const s = sum(outs.filter(i => i.cat === c)); return { c, s, lim: b[c], p: ratio(s, b[c]) }; })
     .sort((a, b2) => b2.p - a.p);
   html += rows.map(r => `<div class="cat" style="cursor:default"><div class="row"><span>${EMOJI[r.c] || '📌'} ${esc(r.c)}${r.p > 1 ? ' ⚠️' : ''}</span>
     <span class="${budgetCls(r.p)}-t">${short(r.s)} / ${short(r.lim)}</span></div>
@@ -1607,12 +1690,23 @@ function renderList(all, monthItems){
 /* ---------- thêm / sửa / xóa ---------- */
 function queueDelete(id){
   const mine = q => (q.action === 'add' || q.action === 'update') && q.item.id === id && q !== state.sending;
-  const pendingAdd = state.queue.some(q => q.action === 'add' && mine(q));
-  state.queue = state.queue.filter(q => !mine(q) && !(q.action === 'delete' && q.id === id));
+  const pendingAdd = state.queue.some(q => q.action === 'add' && mine(q) && !q.tried);      // đã gửi mà chưa rõ kết quả thì vẫn phải xóa trên Sheets
+  state.queue = state.queue.filter(q => q === state.sending || (!mine(q) && !(q.action === 'delete' && q.id === id)));
   if (!pendingAdd) state.queue.push({ action: 'delete', id });   // chưa gửi thì bỏ luôn, không cần xóa trên Sheets
 }
 function addItem(item){ state.queue.push({ action: 'add', item }); saveQueue(); render(); refresh(true); }
-function deleteItem(id){ linked(id).forEach(i => queueDelete(i.id)); queueDelete(id); saveQueue(); render(); refresh(true); toast('Đã xóa'); }
+function deleteItem(id){
+  const rows = [...allRows().filter(i => i.id === id), ...linked(id)];      // kèm bình luận, các lần trả nợ
+  rows.forEach(i => queueDelete(i.id)); saveQueue(); render(); refresh(true);
+  toast('Đã xóa', () => { rows.forEach(undelete); saveQueue(); render(); refresh(true); toast('Đã lấy lại'); });
+}
+function undelete(row){
+  const { pending, err, ...item } = row, del = state.queue.find(q => q.action === 'delete' && q.id === item.id && q !== state.sending);
+  const onSheet = state.items.some(i => i.id === item.id);
+  state.queue = state.queue.filter(q => q !== del);
+  if (!del || !onSheet) state.queue.push(Object.assign({ action: 'add', item }, del && { tried: JSON.stringify(item) }));   // đã xóa trên Sheets, hoặc vốn chưa lên
+  else if (pending) state.queue.push({ action: 'update', item });                 // chưa xóa: trả lại cả lần sửa chưa gửi
+}
 function updateItem(oldId, item){ queueUpdate(oldId, item); saveQueue(); render(); refresh(true); }
 function queueUpdate(oldId, item){
   if (state.server2){                       // sửa ngay tại dòng cũ trên Sheets
@@ -1660,7 +1754,15 @@ function noteSuggestions(){
   });
   $('noteList').innerHTML = out.slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
 }
+const everyOptions = v => [[1, 'Mỗi tháng'], [3, 'Mỗi quý (3 tháng)']].map(([n, l]) => `<option value="${n}"${n === (v || 1) ? ' selected' : ''}>${l}</option>`).join('');
+const dayOptions = v => [...Array(32)].map((_, n) => `<option value="${n}"${n === (v || 0) ? ' selected' : ''}>${n ? 'Từ ngày ' + n : 'Từ đầu tháng'}</option>`).join('');
+/* bảng nhập mở sẵn từ hôm trước, chưa đổi ngày → lấy ngày hôm nay */
+function freshDate(){
+  const f = state.form, t = todayStr(); if ($('sheet').hidden || !f.openedOn || f.openedOn === t || $('fDate').value !== f.openedOn) return;
+  const clean = sheetContent() === state.clean; $('fDate').value = f.openedOn = t; if (clean) markClean();
+}
 function openSheet(item, preset){
+  if (state.nowYm !== ymNow()) render();
   const edit = !!item;
   state.form = edit
     ? { type: item.type, cat: item.cat, person: item.person, editId: item.id, createdAt: item.createdAt, confirmDel: false }
@@ -1669,8 +1771,10 @@ function openSheet(item, preset){
   setAmount(edit ? item.amount : 0);
   $('fNote').value = edit ? (item.note || '') : '';
   $('fDate').value = edit ? item.date : (state.month === ymNow() ? todayStr() : state.month + '-01');
+  state.form.openedOn = edit || state.month !== ymNow() ? '' : todayStr();
   $('fRecur').checked = false;
-  $('recurWrap').hidden = edit;
+  $('recurWrap').hidden = edit && state.recurring.some(r => recurKey(r) === recurKey(item));   // đã là khoản cố định: đổi lịch trong Cài đặt
+  $('recurWhen').hidden = true; $('fEvery').innerHTML = everyOptions(1); $('fDay').innerHTML = dayOptions(0);
   $('saveMoreBtn').hidden = edit;
   $('delBtn').hidden = !edit; $('delBtn').textContent = 'Xóa giao dịch này';
   const tp = edit ? [] : templates();
@@ -1723,9 +1827,18 @@ function showPad(on){
 
 /* vừa ghi một khoản chi làm danh mục tới 80% hoặc vượt hạn mức → báo luôn */
 function budgetWarn(item){
-  const lim = state.budgets[item.cat]; if (!lim || item.type !== 'Chi' || isSaving(item) || item.date.slice(0, 7) !== ymNow()) return '';
-  const s = sum(inMonth(view(), ymNow()).filter(i => i.type === 'Chi' && i.cat === item.cat && !isAia(i)));
-  return s > lim ? ` · ⚠️ ${item.cat} vượt ${short(s - lim)}` : s >= lim * .8 ? ` · ${item.cat} đã dùng ${Math.round(s / lim * 100)}%` : '';
+  if (item.type !== 'Chi' || isSaving(item) || item.date.slice(0, 7) !== ymNow()) return '';
+  const all = view(), { b } = limits(all, ymNow()), outs = spends(inMonth(all, ymNow())), lim = b[item.cat], s = sum(outs.filter(i => i.cat === item.cat)), t = sum(outs);
+  if (lim != null && s > lim) return ` · ⚠️ ${item.cat} vượt ${short(s - lim)}`;
+  if (b.__total != null && t > b.__total) return ` · ⚠️ Tổng chi vượt ${short(t - b.__total)}`;
+  return lim && s >= lim * .8 ? ` · ${item.cat} đã dùng ${Math.round(s / lim * 100)}%` : '';
+}
+function addRecur(item){
+  if (!$('fRecur').checked) return;
+  const c = cfgCopy(), r = { type: item.type, cat: item.cat, amount: item.amount, person: item.person, note: item.note, from: item.date.slice(0, 7), every: Number($('fEvery').value), day: Number($('fDay').value) };
+  const same = c.r.find(x => recurKey(x) === recurKey(r));     // đã có thì cập nhật số tiền và lịch nhắc, không thêm dòng thứ hai
+  if (same) Object.assign(same, r, { from: r.every > 1 || r.from < same.from ? r.from : same.from }); else c.r.push(r);
+  saveCfg(cfgNow(), c);
 }
 function save(keepOpen){
   const amount = getAmount();
@@ -1735,15 +1848,9 @@ function save(keepOpen){
   const item = { id: newId(), date, type: state.form.type, cat: state.form.cat, amount,
     person: state.form.person || state.me, note: $('fNote').value.trim(),
     createdAt: state.form.createdAt || new Date().toISOString() };
-  if (state.form.editId){ sendComment(); updateItem(state.form.editId, item); toast('Đã sửa'); }
+  if (state.form.editId){ sendComment(); updateItem(state.form.editId, item); addRecur(item); toast('Đã sửa'); }
   else {
-    addItem(item);
-    if ($('fRecur').checked){
-      const c = cfgCopy(), r = { type: item.type, cat: item.cat, amount, person: item.person, note: item.note, from: date.slice(0, 7) };
-      const same = c.r.find(x => recurKey(x) === recurKey(r));     // đã có thì cập nhật số tiền, không thêm dòng thứ hai
-      if (same){ same.amount = amount; if (r.from < same.from) same.from = r.from; } else c.r.push(r);
-      saveCfg(cfgNow(), c);
-    }
+    addItem(item); addRecur(item);
     toast('Đã lưu ' + money(amount) + budgetWarn(item));
   }
   if (date.slice(0, 7) !== state.month){ state.month = date.slice(0, 7); render(); }
@@ -1777,9 +1884,16 @@ function showApp(){ $('lock').hidden = true; $('app').hidden = false; render(); 
 /* ---------- cài đặt ---------- */
 function renderSettings(){
   segButtons($('meSeg'), CONFIG.PEOPLE, state.me);
-  $('recurList').innerHTML = state.recurring.length ? state.recurring.map(r => `<div class="set-item"><span>${EMOJI[r.cat] || '📌'} ${esc(r.note || r.cat)} · ${money(r.amount)} · ${esc(r.person)}</span>
-    <button type="button" data-rdel="${esc(recurKey(r))}">Bỏ</button></div>`).join('')
-    : '<div class="hint" style="margin-top:0">Chưa có. Khi thêm giao dịch, đánh dấu "Khoản cố định hằng tháng" (ví dụ: lương, tiền nhà, điện nước).</div>';
+  $('recurList').innerHTML = state.recurring.length ? state.recurring.map(r => { const k = esc(recurKey(r)); return `<div class="set-item" style="border:0"><span>${EMOJI[r.cat] || '📌'} ${esc(r.note || r.cat)} · ${money(r.amount)} · ${esc(r.person)}${r.every > 1 ? `<small class="hint" style="display:block;margin:0">Kỳ tới: tháng ${nextDue(r)}</small>` : ''}</span>
+    <button type="button" data-rdel="${k}">Bỏ</button></div>
+    <div class="set-when" style="border-bottom:1px solid #f1f3f2"><select class="as-sel" data-revery="${k}" aria-label="Bao lâu nhắc một lần">${everyOptions(r.every)}</select><select class="as-sel" data-rday="${k}" aria-label="Nhắc từ ngày nào">${dayOptions(r.day)}</select></div>`; }).join('')
+    : '<div class="hint" style="margin-top:0">Chưa có. Khi thêm hoặc sửa giao dịch, đánh dấu "Khoản cố định" (ví dụ: lương, tiền nhà, bảo hiểm AIA mỗi quý).</div>';
+}
+/* kỳ nhắc tới của khoản không phải tháng nào cũng có */
+function nextDue(r){
+  let ym = ymNow(); const done = m => m < r.from || monthGap(r.from, m) % r.every || inMonth(view(), m).some(i => i.id === recurId(r, m) || recurKey(i) === recurKey(r));
+  for (let k = 0; k < 24 && done(ym); k++) ym = ymShift(ym, 1);
+  return Number(ym.slice(5)) + '/' + ym.slice(0, 4);
 }
 
 /* ---------- gắn sự kiện ---------- */
@@ -1877,6 +1991,7 @@ $('fAmount').addEventListener('keydown', e => {                   // bàn phím 
   const k = e.key === 'Backspace' ? 'back' : e.key; if (/^(\d|[+-]|back)$/.test(k) && !e.metaKey && !e.ctrlKey){ e.preventDefault(); amtKey(k); }
 });
 ['fNote', 'fDate', 'cmtText'].forEach(id => $(id).addEventListener('focus', () => showPad(false)));   // nhường chỗ cho bàn phím iPhone
+$('fRecur').onchange = () => { $('recurWhen').hidden = !$('fRecur').checked; };
 $('saveBtn').onclick = () => save(false);
 $('saveMoreBtn').onclick = () => save(true);
 $('delBtn').onclick = () => {
@@ -1888,8 +2003,7 @@ $('budgetBtn').onclick = openBudget;
 $('savingsBtn').onclick = openSavings;
 $('savings').addEventListener('click', e => {
   if (!e.target.closest('[data-svadd]')) return;
-  const t = totals(view(), state.month), sv = state.savings;
-  const need = sv.m ? Math.max(0, sv.m - t.tsave) : 0;
+  const sv = state.savings, need = sv.m ? Math.max(0, sv.m - netSaved(inMonth(view(), state.month))) : 0;   // không tính AIA, giống dòng "Còn thiếu"
   openSheet(null, { type: 'Chi', cat: SAVE_CAT, amount: need });
 });
 $('goalPick').addEventListener('click', e => {
@@ -1960,6 +2074,11 @@ $('notes').addEventListener('click', e => {
   if (n === 'sum' || n === 'sumx') store.set('sumSeen', last);
   if (n === 'sum') openReport(monthReport(last));
   if (n === 'asset') openAssets();
+  if (n === 'loan') openLoan(b.dataset.id);
+  if (n === 'loanx'){ const d = new Date(); d.setDate(d.getDate() + 7); const till = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), x = store.get('loanLater', {});
+    loans().filter(l => l.left > 0 && l.due && l.due <= todayStr()).forEach(l => x[l.id] = till); store.set('loanLater', x); }
+  if (n === 'over'){ if (state.month !== ymNow()) state.month = ymNow(); goTab('budget'); }
+  if (n === 'overx') store.set('overSeen', overKey(overBudget(view())));
   if (n === 'same'){ staleAssets().forEach(i => { const { pending, err, ...x } = i; queueUpdate(i.id, Object.assign(x, { id: newId(), date: todayStr() })); }); saveQueue(); refresh(true); toast('Đã xác nhận số dư'); }
   if (n === 'move'){ openMove(); return; }
   if (n === 'movex') store.set('moveOff', true);
@@ -2022,6 +2141,13 @@ $('recurList').addEventListener('click', e => {
   const c = cfgCopy(); c.r = c.r.filter(r => recurKey(r) !== b.dataset.rdel);
   saveCfg(cfgNow(), c); render(); renderSettings();
 });
+$('recurList').addEventListener('change', e => {
+  const t = e.target, key = t.dataset.revery || t.dataset.rday; if (!key) return;
+  const c = cfgCopy(), r = c.r.find(x => recurKey(x) === key); if (!r) return;
+  r[t.dataset.revery ? 'every' : 'day'] = Number(t.value);
+  saveCfg(cfgNow(), c); render(); renderSettings(); toast('Đã đổi lịch nhắc');
+});
+$('recur').addEventListener('click', e => { const b = e.target.closest('[data-rc]'); if (b) (b.dataset.rc === 'add' ? addRecurring : skipRecurring)(b.dataset.k); });
 $('closeSettings').onclick = closeSheets;
 $('lockBtn').onclick = () => lockApp('');
 
@@ -2077,7 +2203,7 @@ SHEETS.forEach(id => { const el = $(id);
 });
 
 window.addEventListener('online', () => refresh(true));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.pin && configured()) refresh(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.pin && configured()){ freshDate(); render(); refresh(true); } });
 
 /* ---------- khởi động ---------- */
 if (!configured()){
