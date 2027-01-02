@@ -178,8 +178,9 @@
   /* ---------- bổ sung bản 2 ---------- */
   .stat .cmp{font-size:12px;margin-top:3px;color:var(--muted);font-weight:600}
   .stat.big .cmp{color:#ccfbf1}
-  .carry{margin:8px 0 6px;padding:6px 0;border:solid rgba(255,255,255,.2);border-width:1px 0;font-size:14px}
+  .carry{margin:10px 0 6px;font-size:14px}
   .carry div{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+  .carry .ton{background:#ccfbf1;color:#134e4a;border-radius:10px;padding:9px 12px;margin:0 -2px 6px;font-size:15px;font-weight:700}
   .carry b{flex:none;font-variant-numeric:tabular-nums}
   .put{margin-top:10px;width:100%;min-height:44px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:14px;border-radius:12px}
   .up{color:var(--out)} .down{color:var(--in)}
@@ -943,7 +944,7 @@ function totals(all, ym){ const m = inMonth(all, ym); return { tin: sum(incomes(
 /* tiền dư của mọi tháng trước cộng dồn lại: thu − chi − để dành (rút tiết kiệm thì cộng trở lại). Tính thẳng từ giao dịch nên sửa tháng cũ là số này tự đúng theo. */
 function carryIn(all, ym){ const old = all.filter(i => i.date.slice(0, 7) < ym); return sum(incomes(old)) - sum(spends(old)) - putAside(old); }
 const signedMoney = n => (n < 0 ? '−' : '') + money(Math.abs(n));
-const carryLabel = (ym, v) => `Tháng ${Number(ymShift(ym, -1).slice(5))} ${v < 0 ? 'tiêu vượt' : ''} chuyển sang`.replace('  ', ' ');
+const carryLabel = ym => `Tồn tháng trước (tháng ${Number(ymShift(ym, -1).slice(5))})`;
 
 /* ---------- vẽ màn hình ---------- */
 function cmpText(cur, prev, goodWhenDown, prevName){
@@ -977,10 +978,10 @@ function render(){
   $('sIn').textContent = money(tIn);
   $('sOut').textContent = money(tOut);
   const carry = carryIn(all, state.month);
-  $('lBal').textContent = carry ? 'Còn lại (đã cộng dồn)' : 'Còn lại trong tháng';
+  $('lBal').textContent = carry ? 'Còn lại (gồm tồn tháng trước)' : 'Còn lại trong tháng';
   $('sBal').textContent = signedMoney(carry + bal);
   $('carry').hidden = !carry;
-  $('carry').innerHTML = carry ? `<div><span>${carryLabel(state.month, carry)}</span><b>${signedMoney(carry)}</b></div><div><span>Thu trừ chi tháng này</span><b>${signedMoney(tIn - tOut)}</b></div>${tSave ? `<div><span>${tSave > 0 ? 'Đã chuyển vào để dành' : 'Rút từ để dành'}</span><b>${signedMoney(-tSave)}</b></div>` : ''}` : '';
+  $('carry').innerHTML = carry ? `<div class="ton"><span>${carryLabel(state.month)}</span><b>${signedMoney(carry)}</b></div><div><span>Thu trừ chi tháng này</span><b>${signedMoney(tIn - tOut)}</b></div>${tSave ? `<div><span>${tSave > 0 ? 'Đã chuyển vào để dành' : 'Rút từ để dành'}</span><b>${signedMoney(-tSave)}</b></div>` : ''}` : '';
   $('cIn').innerHTML = cmpText(cur.tin, prev.tin, false, prevName);
   $('cOut').innerHTML = cmpText(cur.tout, prev.tout, true, prevName);
   $('cBal').textContent = tIn ? 'Đã tiêu ' + Math.round(tOut / tIn * 100) + '% thu nhập' + (tSave > 0 ? ' · để dành ' + Math.round(tSave / tIn * 100) + '%' : '') : '';
@@ -1450,7 +1451,7 @@ function monthReport(ym){
   const prevName = part ? 'cùng kỳ tháng trước' : 'tháng ' + Number(prevYm.slice(5));
   return `<h3>Tổng kết tháng ${Number(ym.slice(5))}/${ym.slice(0, 4)}${part ? ' (đến hôm nay)' : ''}</h3>` +
     (!items.length ? '<div class="empty">Tháng này chưa có giao dịch.</div>' :
-    line('Thu', money(tin), 'in') + line('Chi', money(tout), 'out') + line('Để dành', money(ts), 'sv') + (carry ? line(carryLabel(ym, carry), signedMoney(carry)) : '') + line('<b>Còn lại</b>', signedMoney(carry + left)) +
+    (carry ? line('<b>' + carryLabel(ym) + '</b>', signedMoney(carry)) : '') + line('Thu', money(tin), 'in') + line('Chi', money(tout), 'out') + line('Để dành', money(ts), 'sv') + line('<b>Còn lại</b>', signedMoney(carry + left)) +
     (tin ? `<div class="hint">Tiêu ${Math.round(tout / tin * 100)}% thu nhập, để dành ${Math.round(ts / tin * 100)}%.</div>` : '') +
     `<div class="sv-sub">Khoản chi lớn nhất</div>` + (outs.slice().sort((a, b) => b.amount - a.amount).slice(0, 5).map(i => line(`${EMOJI[i.cat] || '📌'} ${esc(i.note || i.cat)}<small>${dmy(i.date).slice(0, 5)} · ${esc(i.person)}</small>`, money(i.amount))).join('') || '<div class="empty">Chưa có.</div>') +
     (!spends(prev).length ? `<div class="hint" style="margin-top:12px">Chưa có khoản chi ${prevName} để so sánh.</div>` :
@@ -1513,7 +1514,7 @@ function renderSavings(all, items, tIn, tOut, tSave){
   const aia = aiaPaid(items), carry = carryIn(all, state.month), spare = carry + tIn - tOut - tSave - aia;
   if (aia) html += `<div class="hint">Chưa gồm ${money(aia)} đóng bảo hiểm AIA tháng này, khoản đó nằm trong tổng tài sản.</div>`;
   if (cur && spare > 0){
-    html += `<div class="sv-tip">💡 Tiền còn lại${carry ? ' cộng dồn' : ' tháng này'} là <b>${money(spare)}</b>. Có thể để dành thêm${sv.m && tSave < sv.m ? ' ' + money(Math.min(spare, sv.m - tSave)) + ' để đạt mục tiêu' : ''}.</div>`;
+    html += `<div class="sv-tip">💡 Tiền còn lại${carry ? ' (gồm tồn tháng trước)' : ' tháng này'} là <b>${money(spare)}</b>. Có thể để dành thêm${sv.m && tSave < sv.m ? ' ' + money(Math.min(spare, sv.m - tSave)) + ' để đạt mục tiêu' : ''}.</div>`;
   }
   if (!cur) html += `<div class="sv-total"><span>Đã để dành tính đến hết tháng ${Number(state.month.slice(5))}/${state.month.slice(0, 4)}</span><b>${money(total)}</b></div>`;
   if (goals.length){
