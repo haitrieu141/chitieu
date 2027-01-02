@@ -181,6 +181,11 @@
   .carry{margin:10px 0 6px;font-size:14px}
   .carry div{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
   .carry .ton{background:#ccfbf1;color:#134e4a;border-radius:10px;padding:9px 12px;margin:0 -2px 6px;font-size:15px;font-weight:700}
+  .cashline{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;text-align:left}
+  .cashline b{flex:none;font-variant-numeric:tabular-nums}
+  .cn-res{border-radius:12px;padding:10px 12px;margin:12px 0;background:#eff6ff;font-size:14px;line-height:1.5}
+  .cn-res.off{background:#fff7ed}
+  .cn-res.ok{background:#ecfdf5}
   .carry b{flex:none;font-variant-numeric:tabular-nums}
   .put{margin-top:10px;width:100%;min-height:44px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:14px;border-radius:12px}
   .up{color:var(--out)} .down{color:var(--in)}
@@ -327,7 +332,7 @@
   </div>
   <form id="pinForm">
     <p>Nhập mã PIN của gia đình</p>
-    <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="8" required>
+    <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required>
     <br><button class="btn" type="submit" id="pinBtn">Mở</button>
     <div class="err" id="pinErr"></div>
   </form>
@@ -354,6 +359,7 @@
     <section class="cards" data-t="spend">
       <div class="stat big"><div class="lbl" id="lBal">Còn lại trong tháng</div><div class="val" id="sBal">0 đ</div>
         <div class="carry" id="carry" hidden></div><div class="cmp" id="cBal"></div>
+        <button class="cashline" type="button" id="cashLine" hidden></button>
         <button class="put" type="button" id="putBtn">🐷 Chuyển vào để dành</button></div>
       <div class="stat"><div class="lbl">Tổng thu</div><div class="val in" id="sIn">0 đ</div><div class="cmp" id="cIn"></div></div>
       <div class="stat"><div class="lbl">Tổng chi</div><div class="val out" id="sOut">0 đ</div><div class="cmp" id="cOut"></div></div>
@@ -398,6 +404,11 @@
       <button type="button" id="repMonthBtn">📋 Tổng kết tháng</button>
       <button type="button" id="repYearBtn">📊 Báo cáo năm</button>
       <button type="button" id="settingsBtn">⚙️ Cài đặt</button>
+    </section>
+
+    <section class="card" data-t="assets" id="cashCard">
+      <h2><span>👛 Tiền đang có</span><button id="countBtn" type="button">Chốt sổ</button></h2>
+      <div id="cash"></div>
     </section>
 
     <section class="card" data-t="assets" id="savingsCard">
@@ -523,6 +534,7 @@
   <div class="hint" style="margin:-6px 0 10px">Nhập những gì đã để dành trước khi dùng app, như sổ tiết kiệm, vàng, tiền mặt. Tiền AIA đã đóng trước khi dùng app thì chọn loại 🛡️ Bảo hiểm. Đừng nhập lại khoản đã ghi trong 🐷 Tiết kiệm hoặc lần đóng AIA đã ghi trong app, để khỏi tính hai lần. Khi giá trị thay đổi, sửa số tiền ở đây.</div>
   <div class="lbl2">Tiền ghi trong 🐷 Tiết kiệm đang để ở</div>
   <select id="asWhere" class="as-sel" style="margin-bottom:12px"></select>
+  <div class="hint" id="asCash" style="margin:0 0 12px" hidden>Tiền ngân hàng và tiền mặt nay nhập ở 👛 <b>Chốt sổ</b>.</div>
   <div class="lbl2">Các khoản có sẵn</div>
   <div id="assetList"></div>
   <div class="goal-add">
@@ -534,6 +546,27 @@
   <button class="save alt" id="aAdd" type="button" style="margin-top:8px">＋ Thêm khoản</button>
   <button class="save" id="asSave" type="button" style="margin-top:14px">Lưu</button>
   <button class="link" id="asClose" type="button">Đóng</button>
+</div>
+
+<!-- ===== CHỐT SỔ: nhập số tiền thật ===== -->
+<div id="countSheet" class="sheet" hidden>
+  <div class="grip"></div>
+  <h3>Chốt sổ</h3>
+  <div class="hint" style="margin:-6px 0 10px">Mở app ngân hàng, đếm tiền mặt rồi nhập <b>số đang có thật</b> lúc này. Không tính sổ tiết kiệm và vàng.</div>
+  <div id="cnRows"></div>
+  <div class="goal-add">
+    <select id="cnKind" class="as-sel" aria-label="Loại tài khoản mới"><option value="bank">🏦 Tài khoản ngân hàng</option><option value="cash">💵 Tiền mặt</option></select>
+    <button class="save alt" id="cnAdd" type="button" style="padding:9px">＋ Thêm nơi khác</button>
+  </div>
+  <div id="cnSaved" hidden>
+    <div class="lbl2" id="cnSavedQ" style="margin-top:14px"></div>
+    <div class="seg" id="cnInc"><button type="button" data-v="1">Đã gồm</button><button type="button" data-v="0">Chưa gồm</button></div>
+  </div>
+  <div class="cn-res" id="cnRes"></div>
+  <label class="check" id="cnFixWrap" hidden><input type="checkbox" id="cnFix"> <span id="cnFixText"></span></label>
+  <button class="save" id="cnSave" type="button" style="margin-top:14px">Lưu chốt sổ</button>
+  <div id="cnPast"></div>
+  <button class="link" id="cnClose" type="button">Đóng</button>
 </div>
 
 <!-- ===== CHO MƯỢN VÀ NỢ ===== -->
@@ -562,7 +595,7 @@
     <div><div class="lbl2">Hẹn trả (không bắt buộc)</div><input id="lnDue" class="field" type="date"></div>
   </div>
   <input id="lnNote" class="field" type="text" maxlength="100" placeholder="Ghi chú (không bắt buộc)">
-  <div class="hint" style="margin:0 0 10px">Khoản mượn không tính vào thu chi. Tiền đang cho mượn được cộng vào tổng tài sản, tiền đang nợ thì bị trừ. Nhớ sửa lại số tiền mặt hoặc ngân hàng trong tài sản khi tiền đi ra hay về.</div>
+  <div class="hint" style="margin:0 0 10px">Khoản mượn không tính vào thu chi. Tiền đang cho mượn được cộng vào tổng tài sản, tiền đang nợ thì bị trừ. Khi đã chốt sổ, 👛 Tiền đang có tự trừ hoặc cộng theo ngày mượn, ngày trả.</div>
   <button class="save" id="lnSave" type="button">Lưu</button>
   <button class="danger" id="lnDel" type="button">Xóa khoản này</button>
   <button class="link" id="lnClose" type="button">Đóng</button>
@@ -610,6 +643,8 @@
   <div class="lbl2" style="margin-top:14px">Khoản cố định</div>
   <div id="recurList"></div>
   <div class="hint">✅ Ngân sách, khoản cố định và mục tiêu tiết kiệm tự đồng bộ giữa hai máy qua Google Sheets (các dòng "Cài đặt · …", đừng xóa).</div>
+  <div class="lbl2" style="margin-top:14px">Sao lưu và bảo vệ</div>
+  <div class="hint" id="safeInfo" style="margin-top:0"></div>
   <button class="link" id="lockBtn" type="button" style="color:#b91c1c">Khóa app trên máy này (nhập lại PIN)</button>
   <button class="link" id="closeSettings" type="button">Đóng</button>
 </div>
@@ -821,11 +856,18 @@ function takeServer(res){
 }
 
 /* ---------- gọi Google Sheets ---------- */
+const LOCKED = 'Có người nhập sai PIN nhiều lần nên app tạm khóa, thử lại sau.';
 /* quá thời gian mà chưa trả lời thì coi như mất mạng, để lần đồng bộ sau không bị kẹt */
 async function call(url, opt, ms){
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  try{ return await (await fetch(url, Object.assign({ signal: c.signal }, opt))).json(); }
-  finally{ clearTimeout(t); }
+  try{
+    const res = await (await fetch(url, Object.assign({ signal: c.signal }, opt))).json();
+    if (res.error === 'KHOA') throw Object.assign(new Error(LOCKED), { locked: true });
+    // Apps Script có phần bảo vệ: nhập đúng PIN thì máy nhận một khóa riêng, từ đó dùng khóa thay cho PIN
+    if (res.ok && res.key && state.pin && res.key !== state.pin){ state.pin = res.key; store.set('pin', res.key); }
+    if (res.ok && res.key) store.set('guard', { backup: res.backup || '' });
+    return res;
+  }finally{ clearTimeout(t); }
 }
 function apiGet(params){
   const q = new URLSearchParams(Object.assign({}, params, { pin: state.pin, t: Date.now() }));
@@ -916,7 +958,7 @@ async function refresh(quiet){
     if (!quiet) toast('Đã cập nhật');
   }catch(e){
     if (e.pin){ lockApp('Mã PIN đã thay đổi, vui lòng nhập lại.'); return; }
-    toast(state.queue.some(q => !q.err) ? 'Mất mạng – giao dịch sẽ tự gửi khi có mạng' : 'Không kết nối được, đang xem dữ liệu đã lưu', null, true);
+    toast(e.locked ? LOCKED : state.queue.some(q => !q.err) ? 'Mất mạng – giao dịch sẽ tự gửi khi có mạng' : 'Không kết nối được, đang xem dữ liệu đã lưu', null, true);
   }finally{
     state.syncing = false; $('syncBtn').classList.remove('spin'); render();
     const again = state.again; state.again = false;
@@ -982,6 +1024,9 @@ function render(){
   $('sBal').textContent = signedMoney(carry + bal);
   $('carry').hidden = !carry;
   $('carry').innerHTML = carry ? `<div class="ton"><span>${carryLabel(state.month)}</span><b>${signedMoney(carry)}</b></div><div><span>Thu trừ chi tháng này</span><b>${signedMoney(tIn - tOut)}</b></div>${tSave ? `<div><span>${tSave > 0 ? 'Đã chuyển vào để dành' : 'Rút từ để dành'}</span><b>${signedMoney(-tSave)}</b></div>` : ''}` : '';
+  const cash = state.month === ymNow() ? cashNow() : null;
+  $('cashLine').hidden = cash == null;
+  if (cash != null) $('cashLine').innerHTML = `<span>👛 Tiền đang có<br><small>ngân hàng và tiền mặt</small></span><b>${signedMoney(cash)}</b>`;
   $('cIn').innerHTML = cmpText(cur.tin, prev.tin, false, prevName);
   $('cOut').innerHTML = cmpText(cur.tout, prev.tout, true, prevName);
   $('cBal').textContent = tIn ? 'Đã tiêu ' + Math.round(tOut / tIn * 100) + '% thu nhập' + (tSave > 0 ? ' · để dành ' + Math.round(tSave / tIn * 100) + '%' : '') : '';
@@ -989,6 +1034,7 @@ function render(){
   renderNotes(all);
   renderRecurring();
   renderAlerts();
+  renderCash();
   renderAssets(all);
   renderLoans();
   renderTeach(items);
@@ -1075,7 +1121,7 @@ async function latest(){ while (state.syncing) await new Promise(ok => setTimeou
 const ASSET_KINDS = [['bank', '🏦', 'Tài khoản ngân hàng'], ['cash', '💵', 'Tiền mặt'], ['book', '📒', 'Sổ tiết kiệm'],
   ['gold', '🥇', 'Vàng'], ['invest', '📈', 'Đầu tư (cổ phiếu, quỹ)'], ['insure', '🛡️', INS_CAT], ['other', '📦', 'Khác']];
 const kindOf = k => ASSET_KINDS.some(x => x[0] === k) ? k : 'other';
-const kindOptions = k => ASSET_KINDS.map(([id, ic, name]) => `<option value="${id}"${id === k ? ' selected' : ''}>${ic} ${name}</option>`).join('');
+const kindOptions = (k, noCash) => ASSET_KINDS.filter(x => !noCash || !['bank', 'cash'].includes(x[0])).map(([id, ic, name]) => `<option value="${id}"${id === k ? ' selected' : ''}>${ic} ${name}</option>`).join('');
 const kindName = k => ASSET_KINDS.find(x => x[0] === kindOf(k))[2];
 /* vàng: tên có dạng "Kim Khánh Việt Hùng 3 chỉ" (hoặc "3c (16.970)" như đã ghi trước đây) */
 const parseQty = v => { const n = Number(String(v || '').trim().replace(',', '.')); return n > 0 && isFinite(n) ? n : 0; };
@@ -1145,9 +1191,12 @@ function migrateAssets(){
   setLegacyAssets([]);
 }
 const savedWhere = () => kindOf(state.savings.w || 'bank');
-function assetTotal(all){ return putAside(all.filter(i => i.date <= todayStr())) + sum(assetsNow()) + sum(loans().map(l => ({ amount: l.dir === 'lend' ? l.left : -l.left }))); }
+/* đã chốt sổ thì tiền ngân hàng, tiền mặt lấy theo "Tiền đang có", không lấy số nhập tay nữa */
+const isCash = a => ['bank', 'cash'].includes(kindOf(a.k));
+const assetsOwn = () => cashNow() == null ? assetsNow() : assetsNow().filter(a => !isCash(a));
+function assetTotal(all){ return putAside(all.filter(i => i.date <= todayStr())) + (cashNow() || 0) + sum(assetsOwn()) + sum(loans().map(l => ({ amount: l.dir === 'lend' ? l.left : -l.left }))); }
 function renderAssets(all){
-  const own = assetsNow(), today = todayStr();
+  const own = assetsOwn(), cash = cashNow(), today = todayStr();
   const saved = netSaved(all.filter(i => i.date <= today));
   const aia = aiaPaid(all.filter(i => i.date <= today));
   const mon = putAside(all.filter(i => i.date <= today && i.date.startsWith(ymNow())));
@@ -1173,13 +1222,14 @@ function renderAssets(all){
     const parts = loans().filter(l => l.dir === dir && l.left > 0).map(l => ({ name: l.name, amount: sign * l.left }));
     if (parts.length) rows.push({ ic, name, parts, v: sum(parts) });
   });
+  if (cash != null) rows.unshift({ ic: '👛', name: 'Tiền đang có', parts: [{ name: 'ngân hàng và tiền mặt', amount: cash }], v: cash });
   if (rows.length){
     const pct = rows.every(x => x.v >= 0) && total > 0;   // có loại bị âm thì tỷ lệ % không có nghĩa
     html += '<div style="margin-top:10px">' + rows.map(x => `<div class="as-row"><span>${x.ic} ${x.name}
       ${x.parts.filter(p => x.parts.length > 1 || p.name !== x.name).map(p => `<small>${esc(p.name)}${x.parts.length > 1 ? ': ' + signed(p.amount) : ''}</small>`).join('')}</span>
       <span>${signed(x.v)}${pct ? `<small>${Math.round(x.v / total * 100)}%</small>` : ''}</span></div>`).join('') + '</div>';
   }
-  if (!own.length) html += '<div class="hint">Có tiền trong tài khoản, tiền mặt, sổ tiết kiệm hay vàng từ trước? Bấm "Sửa chi tiết" để cộng vào.</div>';
+  if (!own.length && cash == null) html += '<div class="hint">Có tiền trong tài khoản, tiền mặt, sổ tiết kiệm hay vàng từ trước? Bấm "Sửa chi tiết" để cộng vào.</div>';
   $('assets').innerHTML = html + goldTable(own) + assetHistory();
 }
 function saveAssets(base, next){
@@ -1196,10 +1246,11 @@ function saveAssets(base, next){
   saveQueue();
 }
 function openAssets(){
-  state.assetBase = assetsSaved();                 // so với lúc mở để chỉ gửi phần thay đổi, không đè khoản máy kia vừa thêm
+  const counted = cashNow() != null;
+  state.assetBase = assetsSaved().filter(a => !counted || !isCash(a)); $('asCash').hidden = !counted;                 // so với lúc mở để chỉ gửi phần thay đổi, không đè khoản máy kia vừa thêm
   state.assetDraft = state.assetBase.map(a => goldDraft(Object.assign({}, a)));
   $('asWhere').innerHTML = kindOptions(savedWhere());
-  $('aKind').innerHTML = kindOptions('bank');
+  $('aKind').innerHTML = kindOptions(counted ? 'book' : 'bank', counted);
   $('aName').value = ''; $('aAmount').value = ''; $('aQty').value = ''; assetKindChanged();
   renderAssetList();
   $('backdrop').hidden = false; $('assetsSheet').hidden = false; markClean();
@@ -1221,7 +1272,7 @@ function renderAssetList(){
         '<div class="hint" style="margin-bottom:14px">Giá thực tế hôm nay app tự lấy từ web tiệm, không cần nhập.</div>' : '') +
       state.assetDraft.map((a, k) => `<div class="bud-row as-edit"><span>${esc(a.q ? a.base : a.name)}</span>
     ${kindOf(a.k) === 'gold' ? `<label>Số chỉ <input data-aq="${k}" inputmode="decimal" value="${a.q ? qtyText(a.q) : ''}" placeholder="VD: 2,5"></label>` : ''}
-    <select class="as-sel" data-akind="${k}" aria-label="Loại của ${esc(a.name)}">${kindOptions(kindOf(a.k))}</select>
+    <select class="as-sel" data-akind="${k}" aria-label="Loại của ${esc(a.name)}">${kindOptions(kindOf(a.k), cashNow() != null)}</select>
     <input data-aamt="${k}" inputmode="numeric" aria-label="Giá trị ${esc(a.name)}" value="${a.amount ? nf.format(a.amount) : ''}"><button type="button" data-adel="${k}">Xóa</button></div>`).join('');
 }
 /* cập nhật số tiền trên màn hình mà không vẽ lại ô đang gõ */
@@ -1282,6 +1333,102 @@ function assetHistory(){
     <div class="hint">${d ? (d > 0 ? 'Tăng ' : 'Giảm ') + money(Math.abs(d)) : 'Bằng'} so với tháng ${Number(pts[pts.length - 2].ym.slice(5))}</div>`;
 }
 
+/* ---------- tiền đang có và chốt sổ ----------
+   Mỗi lần chốt sổ là một dòng "Cài đặt · Chốt sổ" (ghi chú "Tổng <số tiền thật> | gồm <tiền để dành nằm chung tài khoản>").
+   Tiền đang có = số thật lần chốt gần nhất + mọi khoản thu chi, để dành, cho mượn sau lúc đó. Tính thẳng từ giao dịch nên sửa, xóa là tự đúng theo. */
+const COUNT = 'Chốt sổ', FIX_NOTE = 'Chênh lệch chốt sổ';
+/* lúc tạo của một dòng: id bắt đầu bằng thời điểm tạo; khoản cố định (rc…) thì đọc cột Tạo lúc */
+function stamp(i){
+  if (!String(i.id).startsWith('rc')) return parseInt(String(i.id).slice(0, 8), 36) || 0;
+  const s = String(i.createdAt || ''), m = s.match(/^(\d+)\/(\d+)\/(\d{4}) (\d+):(\d+):?(\d*)/);
+  return m ? new Date(m[3], m[2] - 1, m[1], m[4], m[5], m[6] || 0).getTime() : Date.parse(s) || 0;
+}
+/* các lần chốt, mới nhất đứng đầu */
+function counts(){
+  return cfgRows(COUNT).map(i => { const n = String(i.note), get = k => Number((n.match(new RegExp(k + ' (-?\\d+)')) || [])[1]) || 0;
+    return { id: i.id, date: i.date, at: stamp(i), person: i.person, total: get('Tổng'), inc: get('gồm') }; })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+}
+const afterCount = (i, c) => i.date > c.date || (i.date === c.date && stamp(i) > c.at);
+/* mọi dòng tiền vào (+) và ra (−), kể cả chuyển sang để dành và cho mượn */
+function cashMoves(){
+  const sign = { lend: -1, borrow: 1 }, ls = loans();
+  return [...view().map(i => ({ id: i.id, date: i.date, createdAt: i.createdAt, amount: i.type === 'Thu' ? i.amount : -i.amount })),
+    ...ls.map(l => ({ id: l.id, date: l.date, createdAt: l.createdAt, amount: sign[l.dir] * l.amount })),
+    ...ls.flatMap(l => l.pays.map(p => ({ id: p.id, date: p.date, createdAt: p.createdAt, amount: -sign[l.dir] * p.amount })))];
+}
+const movedSince = (c, until) => sum(cashMoves().filter(i => i.date <= todayStr() && afterCount(i, c) && !(until && afterCount(i, until))));
+function cashNow(){ const c = counts()[0]; return c ? c.total + movedSince(c) : null; }      // null: chưa chốt lần nào
+/* lần chốt thứ k lệch bao nhiêu so với app; ghi bù khoản quên của thời gian đó thì số lệch tự giảm */
+const countGap = (cs, k) => cs[k + 1] ? cs[k].total - cs[k + 1].total - movedSince(cs[k + 1], cs[k]) : null;
+/* nhắc từ 3 ngày cuối tháng cho đến khi chốt. Trả về tháng cần chốt, 'first' nếu chưa chốt lần nào, '' nếu chưa đến lúc */
+function countDue(){
+  const c = counts()[0]; if (!c) return 'first';
+  const from = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + pad(new Date(y, m, 0).getDate() - 2); };
+  const ym = todayStr() >= from(ymNow()) ? ymNow() : ymShift(ymNow(), -1);
+  return c.date < from(ym) ? ym : '';
+}
+const gapText = g => !g ? 'khớp ✅' : g < 0 ? 'thiếu ' + money(-g) : 'dư ' + money(g);
+function renderCash(){
+  const cs = counts(), c = cs[0];
+  if (!c){ $('cash').innerHTML = '<div class="empty">Chưa chốt lần nào. Bấm "Chốt sổ" và nhập số tiền thật trong ngân hàng, tiền mặt. Từ đó app tự cộng trừ theo thu chi.</div>'; return; }
+  const moved = movedSince(c), gap = countGap(cs, 0);
+  $('cash').innerHTML = `<div class="as-total">${signedMoney(c.total + moved)}</div><div class="hint">Ngân hàng và tiền mặt, không gồm tiền đã để dành.</div>
+    <div class="as-row"><span>Chốt ngày ${dmy(c.date)}${gap == null ? '' : `<small>Lần đó ${gapText(gap)}${gap ? ' so với app' : ''}</small>`}</span><span>${signedMoney(c.total)}</span></div>
+    <div class="as-row"><span>Thu chi từ lúc đó</span><span>${moved > 0 ? '+' : ''}${signedMoney(moved)}</span></div>`;
+}
+const savedNow = () => netSaved(view().filter(i => i.date <= todayStr()));
+function openCount(){
+  const last = counts()[0], rows = assetsSaved().filter(isCash);
+  state.count = { rows: rows.map(a => ({ id: a.id, k: a.k, name: a.name, last: a.amount, v: '' })), inc: last && ['bank', 'cash'].includes(savedWhere()) ? last.inc > 0 : null };
+  ['bank', 'cash'].forEach(k => { if (!rows.some(a => a.k === k)) state.count.rows.push({ id: '', k, name: kindName(k), v: '' }); });
+  $('cnFix').checked = false; renderCountRows(); renderCount();
+  const cs = counts();
+  $('cnPast').innerHTML = cs.length ? '<div class="sv-sub">Các lần đã chốt</div>' + cs.slice(0, 12).map((c, k) => { const g = countGap(cs, k);
+    return `<div class="set-item"><span>${dmy(c.date)} · ${money(c.total)}<small class="hint" style="display:block;margin:0">${esc(c.person)}${g == null ? ' · lần đầu' : ' · ' + gapText(g)}</small></span><button type="button" data-cndel="${esc(c.id)}">Xóa</button></div>`; }).join('') : '';
+  openSheetId('countSheet');
+}
+function renderCountRows(){
+  $('cnRows').innerHTML = state.count.rows.map((r, k) => `<div class="bud-row"><span>${r.k === 'cash' ? '💵' : '🏦'} ${r.added ? `<input class="field" style="display:inline-block;width:78%;margin:0;text-align:left" data-cname="${k}" maxlength="60" placeholder="Tên" value="${esc(r.name)}">` : esc(r.name)}</span>
+    <input data-cv="${k}" inputmode="numeric" aria-label="Số tiền thật ${esc(r.name)}" placeholder="${r.last ? 'trước: ' + short(r.last) : '0'}" value="${r.v}"></div>`).join('');
+}
+/* số thật đang nhập: null nếu còn thiếu ô nào */
+function countTyped(){
+  const s = state.count, saved = savedNow();
+  if (s.rows.some(r => r.id && r.v === '') || s.rows.every(r => r.v === '')) return null;
+  if (saved > 0 && s.inc == null) return null;
+  const inc = saved > 0 && s.inc ? saved : 0;
+  return { inc, total: sum(s.rows.map(r => ({ amount: digits(r.v) }))) - inc };
+}
+function renderCount(){
+  const s = state.count, saved = savedNow(), t = countTyped(), now = cashNow(), box = $('cnRes');
+  $('cnSaved').hidden = !(saved > 0);
+  $('cnSavedQ').textContent = `Các số trên đã gồm ${money(saved)} ghi trong 🐷 Tiết kiệm chưa?`;
+  [...$('cnInc').children].forEach(b => b.classList.toggle('on', s.inc != null && b.dataset.v === (s.inc ? '1' : '0')));
+  const gap = t && now != null ? t.total - now : 0;
+  box.className = 'cn-res' + (t && now != null ? gap ? ' off' : ' ok' : '');
+  box.innerHTML = !t ? (now == null ? 'Lần đầu, app lấy số này làm mốc rồi tự cộng trừ theo thu chi.' : `Theo app đang có <b>${signedMoney(now)}</b>. Nhập đủ các ô để so.`)
+    : (t.inc ? `Trừ ${money(t.inc)} đã để dành, tiền đang có thật là <b>${signedMoney(t.total)}</b>.` : `Tiền đang có thật: <b>${signedMoney(t.total)}</b>.`) +
+      (now == null ? '' : `<br>Theo app: <b>${signedMoney(now)}</b>.<br>` + (!gap ? '<b>Khớp, không quên khoản nào 🎉</b>'
+        : gap < 0 ? `<b>Thiếu ${money(-gap)}.</b> Có thể quên ghi khoản chi. Nhớ ra thì đóng lại và ghi thêm. Nếu vừa mua vàng hay gửi sổ rồi thêm vào tài sản thì cứ lưu, không cần ghi là chi.`
+        : `<b>Dư ${money(gap)}.</b> Có thể quên ghi khoản thu, hoặc ghi chi hai lần.`));
+  $('cnFixWrap').hidden = !gap;
+  if (!gap) $('cnFix').checked = false;
+  $('cnFixText').textContent = `Không nhớ ra: ghi ${money(Math.abs(gap))} thành khoản ${gap < 0 ? 'chi' : 'thu'} "Khác"`;
+}
+function saveCount(){
+  const s = state.count, t = countTyped();
+  if (!t){ toast(savedNow() > 0 && s.inc == null && !s.rows.some(r => r.id && r.v === '') && s.rows.some(r => r.v !== '') ? 'Chọn đã gồm hay chưa gồm tiền để dành' : 'Nhập số tiền, hết tiền thì nhập 0'); return; }
+  const now = cashNow(), gap = now == null ? 0 : t.total - now, at = Date.now(), rnd = () => Math.random().toString(36).slice(2, 6);
+  // khoản bù phải đứng trước lần chốt thì mới nằm trong phần đã đếm
+  if (gap && $('cnFix').checked) state.queue.push({ action: 'add', item: { id: (at - 1).toString(36) + rnd(), date: todayStr(), type: gap < 0 ? 'Chi' : 'Thu', cat: 'Khác', amount: Math.abs(gap), person: state.me, note: FIX_NOTE, createdAt: new Date(at - 1).toISOString() } });
+  state.queue.push({ action: 'add', item: cfgItem(COUNT, { id: at.toString(36) + rnd(), date: todayStr(), amount: Math.max(1, Math.abs(t.total)), note: `Tổng ${t.total} | gồm ${t.inc}` }) });
+  const base = assetsSaved().filter(isCash);
+  saveAssets(base.filter(a => s.rows.some(r => r.id === a.id)), s.rows.filter(r => digits(r.v) > 0).map(r => ({ id: r.id || newId(), k: r.k, name: r.name.trim() || kindName(r.k), amount: digits(r.v) })));
+  store.del('countLater'); saveQueue(); render(); refresh(true); closeSheets();
+  toast(now == null ? 'Đã lưu mốc, từ nay app tự cộng trừ' : gap ? 'Đã chốt sổ, lấy theo số thật' : 'Đã chốt sổ, khớp 🎉');
+}
+
 /* ---------- cho mượn và nợ ---------- */
 /* mỗi khoản một dòng ("Cho mượn" / "Đi mượn", ghi chú: tên | hẹn trả | ghi chú), mỗi lần trả một dòng ("Trả nợ", ghi chú: id khoản mượn) */
 const LOAN = { lend: 'Cho mượn', borrow: 'Đi mượn' };
@@ -1315,8 +1462,9 @@ function renderLoans(){
   if (done.length) html += `<details><summary class="hint">Đã trả xong ${done.length} khoản</summary>${done.map(row).join('')}</details>`;
   $('loans').innerHTML = html || '<div class="empty">Chưa có. Bấm "＋ Thêm" để ghi tiền cho người khác mượn hoặc tiền mình đang nợ.</div>';
   if (hint.length) $('loanMove').onclick = () => {
+    const c0 = counts()[0];                    // khoản cho mượn từ trước lần chốt sổ: không trừ vào tiền đang có lần nữa
     hint.forEach(a => { const m = a.name.match(/^(.*?)\s*mượn\s*(.*)$/i) || [0, a.name, ''], row = allRows().find(i => i.id === a.id); if (!row) return;
-      queueUpdate(a.id, loanItem({ dir: 'lend', name: m[1] || a.name, note: m[2], amount: a.amount, date: row.date })); });
+      queueUpdate(a.id, loanItem({ dir: 'lend', name: m[1] || a.name, note: m[2], amount: a.amount, date: c0 && row.date > c0.date ? c0.date : row.date })); });
     saveQueue(); render(); refresh(true); toast('Đã chuyển sang mục cho mượn');
   };
 }
@@ -1417,9 +1565,10 @@ function renderNotes(all){
   const last = ymShift(ymNow(), -1), lm = Number(last.slice(5));
   if (now.getDate() <= 7 && store.get('sumSeen', '') !== last && inMonth(all, last).length)
     out.push(`<div class="note"><b>📋 Đã có tổng kết tháng ${lm}</b><button type="button" data-n="sum">Xem</button><button type="button" class="sec" data-n="sumx">Bỏ qua</button></div>`);
-  const stale = staleAssets();
-  if (stale.length) out.push(`<div class="note"><b>💰 Số dư đầu tháng ${Number(ymNow().slice(5))} còn đúng không?</b>${stale.map(a => esc(a.note) + ' ' + short(a.amount)).join(' · ')}<br>
-    <button type="button" data-n="asset">Sửa số dư</button><button type="button" class="sec" data-n="same">Vẫn đúng</button></div>`);
+  const due = countDue();
+  if (due && store.get('countLater', '') <= todayStr()) out.push(due === 'first'
+    ? `<div class="note"><b>👛 Nhập số tiền thật để theo dõi "Tiền đang có"</b>Nhập một lần, sau đó app tự cộng trừ theo thu chi.<br><button type="button" data-n="count">Nhập ngay</button><button type="button" class="sec" data-n="countx">Để sau</button></div>`
+    : `<div class="note"><b>🧮 Đến lúc chốt sổ tháng ${Number(due.slice(5))}</b>So tiền thật với app xem có quên khoản nào không.<br><button type="button" data-n="count">Chốt sổ</button><button type="button" class="sec" data-n="countx">Để sau</button></div>`);
   const mv = store.get('moveOff', false) ? [] : moveHints();
   if (mv.length) out.push(`<div class="note"><b>🗂️ ${mv.length} khoản cũ hợp với danh mục mới</b>${[...new Set(mv.map(m => m.to))].map(x => EMOJI[x] + ' ' + x).join(' · ')}<br>
     <button type="button" data-n="move">Xem và chuyển</button><button type="button" class="sec" data-n="movex">Không cần</button></div>`);
@@ -1433,12 +1582,6 @@ function renderNotes(all){
   $('notes').innerHTML = out.join('');
 }
 const overKey = over => ymNow() + '|' + over.map(x => x.k).sort().join('|');   // vượt thêm mục mới thì báo lại
-/* tiền mặt / ngân hàng chưa được xem lại trong tháng này */
-function staleAssets(){
-  const names = ['bank', 'cash'].map(k => ASSET_CAT + kindName(k)), rows = allRows().filter(i => names.includes(i.cat));
-  return rows.length && rows.every(i => i.date.slice(0, 7) < ymNow()) ? rows : [];
-}
-
 /* ---------- tổng kết tháng, báo cáo năm ---------- */
 function monthReport(ym){
   const all = view(), part = ym === ymNow() && new Date().getDate() < new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
@@ -1804,13 +1947,13 @@ function openSheet(item, preset){
   $('backdrop').hidden = false; $('sheet').hidden = false; markClean();
   $('sheet').scrollTop = 0; showPad(!edit);
 }
-const SHEETS = ['sheet', 'settings', 'budgetSheet', 'savingsSheet', 'assetsSheet', 'loanSheet', 'stuSheet', 'moveSheet', 'reportSheet'];
+const SHEETS = ['sheet', 'settings', 'budgetSheet', 'savingsSheet', 'assetsSheet', 'countSheet', 'loanSheet', 'stuSheet', 'moveSheet', 'reportSheet'];
 /* nội dung đang nhập trong bảng đang mở, để biết có gì chưa lưu */
 function sheetContent(){
   const id = SHEETS.find(x => !$(x).hidden); if (!id || ['settings', 'moveSheet', 'reportSheet'].includes(id)) return '';
   const f = state.form;
   return JSON.stringify([id, [...$(id).querySelectorAll('input,select')].map(i => i.type === 'checkbox' ? i.checked : i.value),
-    id === 'sheet' && [f.type, f.cat, f.person], id === 'savingsSheet' && state.goalDraft, id === 'assetsSheet' && state.assetDraft, id === 'loanSheet' && state.loan.dir, id === 'stuSheet' && state.stuDraft]);
+    id === 'sheet' && [f.type, f.cat, f.person], id === 'savingsSheet' && state.goalDraft, id === 'assetsSheet' && state.assetDraft, id === 'countSheet' && state.count.inc, id === 'loanSheet' && state.loan.dir, id === 'stuSheet' && state.stuDraft]);
 }
 function markClean(){ state.clean = sheetContent(); }
 async function tapOutside(){
@@ -1899,6 +2042,8 @@ function showApp(){ $('lock').hidden = true; $('app').hidden = false; render(); 
 
 /* ---------- cài đặt ---------- */
 function renderSettings(){
+  const g = store.get('guard', null);
+  $('safeInfo').innerHTML = !g ? '⚠️ Chưa bật. Cần thêm phần bảo vệ vào Apps Script.' : `✅ Đã chống dò mã PIN.<br>${g.backup ? '✅ Sao lưu gần nhất: ' + dmy(g.backup) : '⚠️ Chưa có bản sao lưu nào.'}`;
   segButtons($('meSeg'), CONFIG.PEOPLE, state.me);
   $('recurList').innerHTML = state.recurring.length ? state.recurring.map(r => { const k = esc(recurKey(r)); return `<div class="set-item" style="border:0"><span>${EMOJI[r.cat] || '📌'} ${esc(r.note || r.cat)} · ${money(r.amount)} · ${esc(r.person)}${r.every > 1 ? `<small class="hint" style="display:block;margin:0">Kỳ tới: tháng ${nextDue(r)}</small>` : ''}</span>
     <button type="button" data-rdel="${k}">Bỏ</button></div>
@@ -1922,10 +2067,10 @@ $('pinForm').addEventListener('submit', async e => {
   try{
     const res = await apiGet({ action: 'list' });
     if (!res.ok){ $('pinErr').textContent = res.error === 'PIN' ? 'Sai mã PIN' : res.error; state.pin = ''; return; }
-    store.set('pin', pin); takeServer(res);
+    store.set('pin', state.pin); takeServer(res);
     $('pinErr').textContent = ''; showApp(); if (state.queue.length) refresh(true);
   }catch(err){
-    state.pin = ''; $('pinErr').textContent = 'Không kết nối được. Kiểm tra mạng hoặc đường link Apps Script.';
+    state.pin = ''; $('pinErr').textContent = err.locked ? LOCKED : 'Không kết nối được. Kiểm tra mạng hoặc đường link Apps Script.';
   }finally{ $('pinBtn').disabled = false; }
 });
 
@@ -2092,17 +2237,30 @@ $('notes').addEventListener('click', e => {
   if (n === 'cmt'){ const i = view().find(x => x.id === b.dataset.id); if (i) openSheet(i); }
   if (n === 'sum' || n === 'sumx') store.set('sumSeen', last);
   if (n === 'sum') openReport(monthReport(last));
-  if (n === 'asset') openAssets();
+  if (n === 'count') openCount();
+  if (n === 'countx'){ const d = new Date(); d.setDate(d.getDate() + (counts().length ? 2 : 7)); store.set('countLater', d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())); }
   if (n === 'loan') openLoan(b.dataset.id);
   if (n === 'loanx'){ const d = new Date(); d.setDate(d.getDate() + 7); const till = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), x = store.get('loanLater', {});
     loans().filter(l => l.left > 0 && l.due && l.due <= todayStr()).forEach(l => x[l.id] = till); store.set('loanLater', x); }
   if (n === 'over'){ if (state.month !== ymNow()) state.month = ymNow(); goTab('budget'); }
   if (n === 'overx') store.set('overSeen', overKey(overBudget(view())));
-  if (n === 'same'){ staleAssets().forEach(i => { const { pending, err, ...x } = i; queueUpdate(i.id, Object.assign(x, { id: newId(), date: todayStr() })); }); saveQueue(); refresh(true); toast('Đã xác nhận số dư'); }
   if (n === 'move'){ openMove(); return; }
   if (n === 'movex') store.set('moveOff', true);
   render();
 });
+$('countBtn').onclick = $('cashLine').onclick = openCount;
+$('countSheet').addEventListener('input', e => {
+  const t = e.target, rows = state.count.rows;
+  if (t.dataset.cname) { rows[Number(t.dataset.cname)].name = t.value; return; }
+  if (!t.dataset.cv) return;
+  const raw = t.value.replace(/\D/g, ''); t.value = raw === '' ? '' : nf.format(Number(raw));   // giữ được số 0
+  rows[Number(t.dataset.cv)].v = t.value; renderCount();
+});
+$('cnAdd').onclick = () => { state.count.rows.push({ id: '', k: $('cnKind').value, name: '', v: '', added: true }); renderCountRows(); renderCount(); };
+$('cnInc').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b){ state.count.inc = b.dataset.v === '1'; renderCount(); } });
+$('cnPast').addEventListener('click', e => { const b = e.target.closest('[data-cndel]'); if (b){ closeSheets(); deleteItem(b.dataset.cndel); } });
+$('cnSave').onclick = saveCount;
+$('cnClose').onclick = closeSheets;
 $('loanBtn').onclick = () => openLoan();
 $('loans').addEventListener('click', e => { const l = e.target.closest('[data-loan]'); if (l) openLoan(l.dataset.loan); });
 $('lnDir').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b){ state.loan.dir = b.dataset.v; loanDir(); } });
